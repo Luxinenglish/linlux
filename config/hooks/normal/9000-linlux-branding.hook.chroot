@@ -1,0 +1,33 @@
+#!/bin/sh
+# Personnalise l'identité de la distro (exécuté dans le chroot pendant le build)
+set -e
+
+# --- os-release : on "détourne" le fichier Debian pour qu'une mise à jour ne l'écrase pas
+dpkg-divert --quiet --local --rename --add /usr/lib/os-release
+cat > /usr/lib/os-release <<'OSR'
+PRETTY_NAME="Linlux 0.1"
+NAME="Linlux"
+VERSION_ID="0.1"
+VERSION="0.1"
+VERSION_CODENAME=trixie
+ID=linlux
+ID_LIKE=debian
+HOME_URL="https://example.org/linlux"
+OSR
+
+# --- Bannière de la console
+dpkg-divert --quiet --local --rename --add /etc/issue
+echo 'Linlux 0.1 \n \l' > /etc/issue
+echo '' >> /etc/issue
+dpkg-divert --quiet --local --rename --add /etc/issue.net
+echo 'Linlux 0.1' > /etc/issue.net
+
+# --- Fond d'écran par défaut (XFCE de Debian passe par desktop-base)
+WP=/usr/share/backgrounds/linlux/linlux.png
+update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+  desktop-background "$WP" 100
+update-alternatives --set desktop-background "$WP"
+if [ -e /usr/share/images/desktop-base/default ]; then
+  dpkg-divert --quiet --local --rename --add /usr/share/images/desktop-base/default
+  ln -sf "$WP" /usr/share/images/desktop-base/default
+fi

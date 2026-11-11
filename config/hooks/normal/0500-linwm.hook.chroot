@@ -1,0 +1,9 @@
+#!/bin/sh
+# Compile et installe linwm (les sources sont copiées par build.sh)
+set -e
+DEPS="build-essential pkg-config libx11-dev libxft-dev"
+apt-get install -y --no-install-recommends $DEPS
+make -C /usr/src/linwm clean install PREFIX=/usr
+make -C /usr/src/linwm clean
+# On garde les outils de compilation : « linwm-dev » s'en sert pour
+# recompiler linwm directement dans la VM, sans reconstruire l'ISO.

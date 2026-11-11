@@ -1,0 +1,16 @@
+#!/bin/sh
+# Recompile linwm depuis le dossier linwm/ de ton PC (partagé par ./test.sh),
+# l'installe, puis le relance sans fermer les fenêtres.
+set -e
+M=/mnt/linwm
+if ! mountpoint -q "$M"; then
+	sudo mkdir -p "$M"
+	sudo mount -t 9p -o trans=virtio,version=9p2000.L,ro linwm "$M" || {
+		echo "Dossier partagé introuvable : lance la VM avec ./test.sh"; exit 1; }
+fi
+rm -rf /tmp/linwm-src
+cp -r "$M" /tmp/linwm-src
+make -s -C /tmp/linwm-src clean linwm
+sudo make -s -C /tmp/linwm-src install PREFIX=/usr
+xsetroot -name "linwm:restart"
+echo "linwm recompilé et relancé ✔"

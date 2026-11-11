@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Linlux (linwm)
+Comment=Le bureau en mosaïque de Linlux
+Exec=linwm-session
+Type=Application
+DesktopNames=linwm

@@ -1,0 +1,9 @@
+! Couleurs sombres pour les vieilles applis X (xterm, xmessage…)
+XTerm*background:   #000000
+XTerm*foreground:   #c8d4f0
+XTerm*cursorColor:  #5fa8e0
+XTerm*faceName:     Monospace
+XTerm*faceSize:     11
+XTerm*scrollBar:    false
+Xmessage*background: #121830
+Xmessage*foreground: #c8d4f0

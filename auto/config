@@ -1,0 +1,28 @@
+#!/bin/sh
+# Configuration principale de Linlux (base : Debian 13 "trixie")
+set -e
+
+lb config noauto \
+  --mode debian \
+  --distribution trixie \
+  --architectures amd64 \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --mirror-bootstrap http://deb.debian.org/debian/ \
+  --mirror-chroot http://deb.debian.org/debian/ \
+  --mirror-binary http://deb.debian.org/debian/ \
+  --mirror-chroot-security http://security.debian.org/debian-security/ \
+  --mirror-binary-security http://security.debian.org/debian-security/ \
+  --debootstrap-options "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg" \
+  --security true \
+  --updates true \
+  --binary-images iso-hybrid \
+  --chroot-squashfs-compression-type zstd \
+  --firmware-binary false \
+  --debian-installer none \
+  --iso-application "Linlux" \
+  --iso-publisher "Linlux" \
+  --iso-volume "LINLUX" \
+  --image-name linlux \
+  --bootappend-live "boot=live components persistence quiet splash locales=fr_FR.UTF-8 keyboard-layouts=fr timezone=Europe/Paris username=linlux user-fullname=Linlux hostname=linlux" \
+  --cache true \
+  "${@}"

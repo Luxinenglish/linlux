@@ -1,0 +1,9 @@
+#!/bin/sh
+# Session linwm : lance les programmes de démarrage, puis le gestionnaire.
+# Pour personnaliser : cp /etc/xdg/linwm/autostart ~/.config/linwm/autostart
+if [ -x "$HOME/.config/linwm/autostart" ]; then
+	"$HOME/.config/linwm/autostart" &
+elif [ -x /etc/xdg/linwm/autostart ]; then
+	/etc/xdg/linwm/autostart &
+fi
+exec linwm

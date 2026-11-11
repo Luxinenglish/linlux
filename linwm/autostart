@@ -1,0 +1,15 @@
+#!/bin/sh
+# Programmes lancés au démarrage de linwm.
+
+# Fond d'écran
+if command -v feh >/dev/null 2>&1 && [ -f /usr/share/backgrounds/linlux/linlux.png ]; then
+	feh --no-fehbg --bg-fill /usr/share/backgrounds/linlux/linlux.png
+else
+	xsetroot -solid '#121830'
+fi
+
+# Texte à droite de la barre : date et heure.
+# (s'arrête tout seul quand la session se ferme, car xsetroot échoue)
+while xsetroot -name "$(date '+%a %d %b  %H:%M')"; do
+	sleep 20
+done &

@@ -1,0 +1,34 @@
+/.cache/
+/cache/
+/chroot/
+/binary/
+/.build/
+/local/
+*.iso
+*.contents
+*.files
+*.packages
+*.log
+config/binary
+config/bootstrap
+config/chroot
+config/common
+config/source
+config/includes.chroot/usr/src/linwm/
+persistence.img
+
+# Généré par live-build (lb config / lb build)
+.lock
+chroot.packages.*
+config/hooks/live/
+config/hooks/normal/*
+!config/hooks/normal/*linwm*
+!config/hooks/normal/*linlux*
+config/package-lists/live.list.chroot
+
+# Binaires de linwm
+linwm/linwm
+linwm/linwm-test
+
+# Éditeur
+.idea/

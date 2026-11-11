@@ -1,0 +1,9 @@
+# Système live
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+locales
+console-setup
+keyboard-configuration
+sudo

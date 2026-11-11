@@ -1,0 +1,21 @@
+# Bureau XFCE
+xfce4
+xfce4-goodies
+lightdm
+lightdm-gtk-greeter
+network-manager
+network-manager-gnome
+pipewire-audio
+pavucontrol
+gvfs-backends
+fonts-noto
+fonts-noto-color-emoji
+# Applications
+firefox-esr
+firefox-esr-l10n-fr
+file-roller
+mousepad
+ristretto
+# Installateur graphique
+calamares
+calamares-settings-debian
