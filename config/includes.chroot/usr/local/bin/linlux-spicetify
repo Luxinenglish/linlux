@@ -1,0 +1,12 @@
+#!/bin/sh
+# Applique spicetify pour l'utilisateur courant.
+# Lancé au démarrage de la session ; ne fait rien si Spotify n'a jamais été ouvert.
+command -v spicetify >/dev/null || exit 0
+[ -f "$HOME/.config/spotify/prefs" ] || exit 0
+
+# 1er essai : simple application
+# 2e : première fois (on sauvegarde Spotify d'origine avant de le modifier)
+# 3e : Spotify a été mis à jour (on repart de la nouvelle version)
+spicetify apply -q 2>/dev/null \
+        || spicetify backup apply -q 2>/dev/null \
+        || spicetify restore backup apply -q

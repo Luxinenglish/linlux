@@ -6,3 +6,6 @@ git
 vim
 nano
 htop
+nmap
+wireshark
+python3-pip

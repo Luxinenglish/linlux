@@ -37,7 +37,7 @@ make              # compile
 make test         # teste dans une fenêtre Xephyr (touche Alt au lieu de Super)
 ```
 Pour `make test` : `sudo apt install xserver-xephyr xterm suckless-tools`
-
+`
 | Raccourci             | Action                                           |
 |-----------------------|--------------------------------------------------|
 | Super + Entrée  ou  Ctrl + Alt + T | Terminal (coupe la fenêtre active en deux) |
@@ -59,7 +59,7 @@ Pour `make test` : `sudo apt install xserver-xephyr xterm suckless-tools`
 | Super + clic gauche glissé | Déplacer : lâcher sur une autre fenêtre pour échanger leurs places |
 | Super + Maj + glisser | Détacher la fenêtre (flottante), puis déplacer / redimensionner |
 | Super + Maj + E       | Quitter                                          |
-
+`
 Dans l'ISO, choisis la session **« Linlux (linwm) »** sur l'écran de connexion.
 Démarrage perso : `cp /etc/xdg/linwm/autostart ~/.config/linwm/autostart`.
 
