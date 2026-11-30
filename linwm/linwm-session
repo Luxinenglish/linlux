@@ -1,6 +1,26 @@
 #!/bin/sh
-# Session linwm : lance les programmes de démarrage, puis le gestionnaire.
+# Session linwm : règle les écrans, la taille des textes et du curseur,
+# lance les programmes de démarrage, puis le gestionnaire.
 # Pour personnaliser : cp /etc/xdg/linwm/autostart ~/.config/linwm/autostart
+
+# 1. Tous les écrans allumés, côte à côte, à leur meilleure résolution
+command -v linlux-ecrans >/dev/null 2>&1 && linlux-ecrans --force
+
+# 2. Écran haute résolution (4K…) : textes et curseur deux fois plus grands.
+#    Tout le monde (linwm, GTK, Qt, Firefox…) utilise alors le même thème
+#    et la même taille de curseur.
+H="$(xrandr --current 2>/dev/null | awk '/\*/ { split($1, r, "x"); if (r[2] + 0 > h) h = r[2] + 0 } END { print h + 0 }')"
+if [ "${H:-0}" -ge 2000 ]; then
+	DPI=192; CURSEUR=48
+else
+	DPI=96;  CURSEUR=24
+fi
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=$CURSEUR
+printf 'Xft.dpi: %s\nXcursor.theme: %s\nXcursor.size: %s\n' \
+	"$DPI" "$XCURSOR_THEME" "$XCURSOR_SIZE" | xrdb -merge
+xsetroot -cursor_name left_ptr
+
+# 3. Programmes de démarrage
 if [ -x "$HOME/.config/linwm/autostart" ]; then
 	"$HOME/.config/linwm/autostart" &
 elif [ -x /etc/xdg/linwm/autostart ]; then

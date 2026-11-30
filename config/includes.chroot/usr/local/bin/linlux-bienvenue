@@ -1,0 +1,15 @@
+#!/bin/sh
+# Affiche le document de bienvenue au premier démarrage, une seule fois.
+DOC=/usr/share/linlux/bienvenue.html
+MARQUE="$HOME/.config/linlux/bienvenue-vue"
+
+[ -f "$MARQUE" ] && exit 0      # déjà affiché : on ne fait rien
+[ -f "$DOC" ] || exit 0
+# Session live : pas de navigateur (installé sur le poste) -> rien à afficher
+command -v firefox-esr >/dev/null 2>&1 || command -v firefox >/dev/null 2>&1 || exit 0
+
+sleep 3                         # laisse le bureau finir de démarrer
+xdg-open "$DOC" &               # ouvre avec l'appli par défaut (Firefox pour du HTML)
+
+mkdir -p "$(dirname "$MARQUE")"
+touch "$MARQUE"

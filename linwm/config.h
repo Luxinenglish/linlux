@@ -11,11 +11,13 @@
 #define TERMINAL "x-terminal-emulator"
 #endif
 
-/* Apparence */
+/* Apparence
+ * (sur un écran haute résolution, borderpx, gappx et barpad sont
+ *  automatiquement multipliés par 2, et la police grandit toute seule) */
 static const char *fontname  = "Noto Sans:size=10:style=Bold";
-static const int   borderpx  = 2;     /* épaisseur des bordures      */
-static const int   gappx     = 8;     /* espace entre les fenêtres   */
-static const int   barpad    = 8;     /* marge du texte dans la barre */
+static int         borderpx  = 2;     /* épaisseur des bordures      */
+static int         gappx     = 8;     /* espace entre les fenêtres   */
+static int         barpad    = 8;     /* marge du texte dans la barre */
 static const float mfact_def = 0.55;  /* part de l'écran pour la fenêtre principale */
 
 /* Couleurs (assorties au fond d'écran Linlux) */
@@ -30,6 +32,15 @@ static const char *col_bnormal  = "#2a3350";  /* bordure fenêtres inactives  */
 static const char *termcmd[] = { TERMINAL, NULL };
 static const char *menucmd[] = { "dmenu_run", "-fn", "Noto Sans-10",
 	"-nb", "#121830", "-nf", "#c8d4f0", "-sb", "#2b6ea0", "-sf", "#ffffff", NULL };
+
+/* Double appui sur Super : recherche d'applis (comme Spotlight sur Mac).
+ * Le test dans une fenêtre utilise un double appui sur Alt. */
+#ifndef TAPKEY
+#define TAPKEY XK_Super_L, XK_Super_R
+#endif
+static const KeySym tapkeys[] = { TAPKEY };
+static const char *searchcmd[] = { "linlux-recherche", NULL };
+static const Time doubletap = 400;   /* délai max entre les deux appuis (ms) */
 
 /* Raccourcis clavier.
  * Les touches sont reconnues par leur position physique : les chiffres
@@ -57,6 +68,9 @@ static const Key keys[] = {
 	{ MODKEY,            XK_r,         rotatesplit,      {0} },
 	{ MODKEY,            XK_space,     togglefloating,   {0} },
 	{ MODKEY,            XK_f,         togglefullscreen, {0} },
+	{ MODKEY,            XK_s,         togglesticky,     {0} },  /* épingler sur tous les bureaux */
+	{ MODKEY,            XK_o,         focusmon,         {.i = +1} },  /* écran suivant */
+	{ MODKEY|ShiftMask,  XK_o,         sendtomon,        {.i = +1} },  /* fenêtre -> écran suivant */
 	{ MODKEY|ShiftMask,  XK_e,         quit,             {0} },
 	{ MODKEY|ShiftMask,  XK_r,         restartwm,        {0} },
 	BUREAU(XK_1, 0) BUREAU(XK_2, 1) BUREAU(XK_3, 2)

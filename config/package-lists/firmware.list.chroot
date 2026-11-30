@@ -1,0 +1,14 @@
+# Firmwares indispensables en session live : Wi-Fi / réseau (pour télécharger
+# les logiciels pendant l'installation) et cartes graphiques.
+# Tous les autres sont installés sur le poste (20-firmware.list).
+firmware-linux-free
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-amd-graphics
+firmware-intel-graphics
+intel-microcode
+amd64-microcode

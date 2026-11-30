@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi et réseau
+Comment=Se connecter à un réseau (nécessaire pour installer les logiciels)
+Exec=x-terminal-emulator -e nmtui
+Icon=network-wireless
+Terminal=false
+Categories=Network;Settings;
+Keywords=wifi;réseau;internet;connexion;

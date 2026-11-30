@@ -1,0 +1,30 @@
+# Cybersécurité (les outils hors Debian sont installés par linlux-logiciels)
+nmap
+wireshark
+masscan
+tcpdump
+netcat-openbsd
+socat
+proxychains4
+tor
+whois
+bind9-dnsutils
+sqlmap
+ffuf
+gobuster
+whatweb
+libnet-ssleay-perl
+hashcat
+john
+hydra
+python3-impacket
+smbclient
+ruby-full
+aircrack-ng
+binwalk
+libimage-exiftool-perl
+steghide
+foremost
+yara
+# Java (Ghidra, Burp, jadx)
+openjdk-21-jdk

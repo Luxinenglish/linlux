@@ -1,0 +1,15 @@
+# Bureau complet (la session live n'a que linwm + un terminal)
+xfce4
+xfce4-goodies
+network-manager-gnome
+pipewire-audio
+pavucontrol
+gvfs-backends
+fonts-noto
+firefox-esr
+firefox-esr-l10n-fr
+file-roller
+mousepad
+ristretto
+arandr
+desktop-base

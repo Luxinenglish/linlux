@@ -1,0 +1,25 @@
+#!/bin/sh
+# linlux-recherche — cherche et lance une application, comme Spotlight sur Mac.
+# linwm l'ouvre avec un double appui sur Super. Échap pour fermer.
+# Tape quelques lettres du nom (« fire » -> Firefox), puis Entrée.
+# Thème : /usr/share/linlux/recherche.rasi
+#   (perso : cp /usr/share/linlux/recherche.rasi ~/.config/rofi/recherche.rasi)
+
+# Déjà ouverte ? Un nouveau double appui la referme.
+if pkill -x rofi 2>/dev/null; then
+	exit 0
+fi
+
+THEME=/usr/share/linlux/recherche.rasi
+[ -f "$HOME/.config/rofi/recherche.rasi" ] && THEME="$HOME/.config/rofi/recherche.rasi"
+
+if command -v rofi >/dev/null 2>&1; then
+	# drun : applis du menu (avec icônes) ; run : n'importe quelle commande
+	exec rofi -show drun -modi drun,run \
+		-show-icons -icon-theme Adwaita \
+		-drun-display-format "{name}" \
+		-display-drun "🔍" -display-run ">_" \
+		-matching fuzzy -sort -sorting-method fzf \
+		-theme "$THEME"
+fi
+exec dmenu_run      # secours si rofi n'est pas installé

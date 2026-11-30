@@ -1,0 +1,85 @@
+/* Thème de la recherche d'applis Linlux (rofi), façon Spotlight :
+ * une boîte arrondie au centre de l'écran, un peu au-dessus du milieu. */
+
+* {
+    fond:      #121830;
+    fond-sel:  #2b6ea0;
+    champ:     #0d1226;
+    texte:     #c8d4f0;
+    blanc:     #ffffff;
+    accent:    #5fa8e0;
+    discret:   #6b789c;
+
+    font:             "Noto Sans 13";
+    background-color: transparent;
+    text-color:       @texte;
+}
+
+window {
+    location:         center;
+    anchor:           center;
+    y-offset:         -12%;
+    width:            42%;
+    border:           1px;
+    border-color:     @accent;
+    border-radius:    16px;
+    background-color: @fond;
+}
+
+mainbox {
+    padding:  14px;
+    spacing:  10px;
+    children: [ inputbar, listview ];
+}
+
+inputbar {
+    padding:          12px 16px;
+    spacing:          12px;
+    border-radius:    11px;
+    background-color: @champ;
+    children:         [ prompt, entry ];
+}
+
+prompt {
+    text-color: @accent;
+}
+
+entry {
+    placeholder:       "Rechercher une application…";
+    placeholder-color: @discret;
+    text-color:        @blanc;
+    cursor:            text;
+}
+
+listview {
+    lines:        7;
+    columns:      1;
+    fixed-height: false;
+    scrollbar:    false;
+    spacing:      4px;
+}
+
+element {
+    padding:       9px 14px;
+    spacing:       14px;
+    border-radius: 9px;
+}
+element selected {
+    background-color: @fond-sel;
+    text-color:       @blanc;
+}
+element-icon {
+    size:             30px;
+    background-color: transparent;
+}
+element-text {
+    vertical-align:   0.5;
+    background-color: transparent;
+    text-color:       inherit;
+}
+
+/* message affiché quand rien ne correspond */
+textbox {
+    padding:    8px 14px;
+    text-color: @discret;
+}

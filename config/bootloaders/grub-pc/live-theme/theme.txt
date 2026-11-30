@@ -1,0 +1,68 @@
+# Thème du menu de démarrage de Linlux (GRUB, BIOS et UEFI).
+
+desktop-image: "fond.png"
+desktop-color: "#04060e"
+title-text: ""
+message-font: "Noto Sans Regular 16"
+message-color: "#c8d4f0"
+terminal-font: "Unifont Regular 16"
+terminal-box: "menu_*.png"
+
+# Menu au centre, sous le logo
++ boot_menu {
+	left = 50%-280
+	top = 49%
+	width = 560
+	height = 36%
+	menu_pixmap_style = "menu_*.png"
+	selected_item_pixmap_style = "select_*.png"
+	item_font = "Noto Sans Regular 16"
+	selected_item_font = "Noto Sans Regular 16"
+	item_color = "#c8d4f0"
+	selected_item_color = "#ffffff"
+	item_height = 28
+	item_padding = 8
+	item_spacing = 12
+	icon_width = 0
+	icon_height = 0
+	item_icon_space = 0
+	scrollbar = true
+	scrollbar_width = 6
+	scrollbar_thumb = "barre_hl_*.png"
+	scrollbar_frame = "barre_*.png"
+}
+
+# Compte à rebours
++ label {
+	id = "__timeout__"
+	left = 50%-280
+	top = 88%-6
+	width = 560
+	height = 20
+	align = "center"
+	font = "Noto Sans Regular 14"
+	color = "#5fa8e0"
+	text = "Démarrage automatique dans %d s"
+}
++ progress_bar {
+	id = "__timeout__"
+	left = 50%-280
+	top = 88%+18
+	width = 560
+	height = 6
+	show_text = false
+	bar_style = "barre_*.png"
+	highlight_style = "barre_hl_*.png"
+}
+
+# Aide en bas
++ label {
+	left = 0
+	top = 100%-34
+	width = 100%
+	height = 20
+	align = "center"
+	font = "Noto Sans Regular 14"
+	color = "#6b789c"
+	text = "Flèches : choisir    ·    Entrée : démarrer    ·    E : modifier la ligne    ·    C : console"
+}

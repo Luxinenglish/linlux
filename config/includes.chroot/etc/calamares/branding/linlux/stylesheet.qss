@@ -1,0 +1,113 @@
+/* Thème sombre Linlux pour Calamares (syntaxe Qt Style Sheets, proche du CSS).
+ * Calamares tourne en root via pkexec : il ne voit pas le thème GTK de
+ * l'utilisateur, d'où cette feuille de style. */
+
+QWidget {
+    background-color: #121830;
+    color: #c8d4f0;
+    font-family: "Noto Sans";
+    font-size: 10pt;
+    selection-background-color: #2b6ea0;
+    selection-color: #ffffff;
+}
+
+/* Barre latérale (liste des étapes) */
+#sidebarApp, #sidebarMenuApp {
+    background-color: #0d1226;
+}
+
+QLabel { background: transparent; }
+
+/* Boutons */
+QPushButton, QToolButton {
+    background-color: #1e2848;
+    color: #e6edff;
+    border: 1px solid #2a3350;
+    border-radius: 6px;
+    padding: 7px 18px;
+}
+QPushButton:hover, QToolButton:hover {
+    background-color: #2b6ea0;
+    border-color: #5fa8e0;
+}
+QPushButton:pressed, QToolButton:pressed { background-color: #24597f; }
+QPushButton:default {
+    background-color: #2b6ea0;
+    border-color: #5fa8e0;
+    color: #ffffff;
+    font-weight: bold;
+}
+QPushButton:disabled, QToolButton:disabled {
+    background-color: #161d38;
+    color: #5a6688;
+    border-color: #1e2848;
+}
+
+/* Champs de saisie et listes */
+QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit,
+QListView, QTreeView, QTableView {
+    background-color: #0d1226;
+    color: #e6edff;
+    border: 1px solid #2a3350;
+    border-radius: 5px;
+    padding: 4px 6px;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
+QListView:focus, QTreeView:focus, QTableView:focus {
+    border-color: #5fa8e0;
+}
+QComboBox QAbstractItemView {
+    background-color: #0d1226;
+    border: 1px solid #2b6ea0;
+}
+QListView::item, QTreeView::item { padding: 4px; }
+QListView::item:selected, QTreeView::item:selected, QTableView::item:selected {
+    background-color: #2b6ea0;
+    color: #ffffff;
+}
+QHeaderView::section {
+    background-color: #1e2848;
+    color: #c8d4f0;
+    border: none;
+    padding: 5px;
+}
+
+/* Cases et boutons radio */
+QCheckBox, QRadioButton { background: transparent; spacing: 8px; }
+
+/* Barre de progression de l'installation */
+QProgressBar {
+    background-color: #0d1226;
+    border: 1px solid #2a3350;
+    border-radius: 6px;
+    text-align: center;
+    color: #ffffff;
+    min-height: 18px;
+}
+QProgressBar::chunk {
+    border-radius: 5px;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                      stop:0 #2b6ea0, stop:1 #5fa8e0);
+}
+
+/* Onglets, cadres, barres de défilement */
+QTabWidget::pane { border: 1px solid #2a3350; border-radius: 5px; }
+QTabBar::tab {
+    background: #1e2848; color: #c8d4f0;
+    padding: 6px 14px; border-top-left-radius: 5px; border-top-right-radius: 5px;
+}
+QTabBar::tab:selected { background: #2b6ea0; color: #ffffff; }
+QGroupBox {
+    border: 1px solid #2a3350; border-radius: 6px;
+    margin-top: 12px; padding-top: 8px;
+}
+QGroupBox::title { subcontrol-origin: margin; left: 10px; color: #5fa8e0; }
+QScrollBar:vertical { background: #0d1226; width: 10px; margin: 0; }
+QScrollBar:horizontal { background: #0d1226; height: 10px; margin: 0; }
+QScrollBar::handle { background: #2a3350; border-radius: 5px; min-height: 24px; min-width: 24px; }
+QScrollBar::handle:hover { background: #2b6ea0; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QToolTip {
+    background-color: #1e2848; color: #e6edff;
+    border: 1px solid #5fa8e0; padding: 4px;
+}

@@ -2,3 +2,11 @@
 suckless-tools
 feh
 x11-xserver-utils
+# Écrans : xrandr (dans x11-xserver-utils) ; arandr est installé sur le poste
+adwaita-icon-theme
+# Recherche d'applis (double appui sur Super)
+rofi
+# Machines virtuelles : l'écran suit la taille de la fenêtre (SPICE / virt-manager),
+# copier-coller entre l'hôte et la VM ; qemu-guest-agent pour virsh
+spice-vdagent
+qemu-guest-agent

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Installateur (Calamares) aux couleurs de Linlux.
+# Le thème est dans /etc/calamares/branding/linlux (copié depuis includes.chroot).
+set -e
+
+# 1. Utiliser le thème Linlux au lieu de celui de Debian
+sed -i 's/^branding:.*/branding: linlux/' /etc/calamares/settings.conf
+
+# 2. Raccourci du menu : « Installer Linlux » avec notre logo
+DESK=/usr/share/applications/calamares-install-debian.desktop
+if [ -f "$DESK" ]; then
+	sed -i -e 's/^Name=.*/Name=Installer Linlux/' \
+	       -e 's/^Name\[[^]]*\]=.*//' \
+	       -e 's/^Comment=.*/Comment=Installer Linlux sur cet ordinateur/' \
+	       -e 's|^Icon=.*|Icon=/etc/calamares/branding/linlux/logo.png|' "$DESK"
+fi
+
+# 3. Commande simple à taper dans le lanceur de linwm (Super + D)
+cat > /usr/local/bin/installer-linlux <<'SH'
+#!/bin/sh
+exec calamares-install-debian "$@"
+SH
+chmod 755 /usr/local/bin/installer-linlux

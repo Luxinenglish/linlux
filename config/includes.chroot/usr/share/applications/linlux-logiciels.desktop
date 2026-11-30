@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Réinstaller les logiciels Linlux
+Comment=Relance l'installation des logiciels (si une partie a échoué)
+TryExec=xfce4-session
+Exec=x-terminal-emulator -e sudo linlux-logiciels --force
+Icon=system-software-install
+Terminal=false
+Categories=System;

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Active le service qui met linwm comme session par défaut au premier démarrage
+set -e
+systemctl enable linlux-session-par-defaut.service

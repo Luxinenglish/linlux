@@ -1,0 +1,43 @@
+# Thème Linlux pour l'installateur Calamares.
+# Activé par le hook 9300-linlux-calamares (« branding: linlux » dans settings.conf).
+# Les couleurs des fenêtres sont dans stylesheet.qss, le diaporama dans show.qml.
+---
+componentName:  linlux
+
+welcomeStyleCalamares: true
+welcomeExpandingLogo:  true
+
+windowExpanding:  normal
+windowSize:       1024px,680px
+windowPlacement:  center
+
+sidebar:    widget
+navigation: widget
+
+strings:
+    productName:         Linlux
+    shortProductName:    Linlux
+    version:             0.1
+    shortVersion:        0.1
+    versionedName:       Linlux 0.1
+    shortVersionedName:  Linlux 0.1
+    bootloaderEntryName: Linlux
+    productUrl:          https://example.org/linlux
+    supportUrl:          https://example.org/linlux
+    knownIssuesUrl:      https://example.org/linlux
+    releaseNotesUrl:     https://example.org/linlux
+    donateUrl:           https://example.org/linlux
+
+images:
+    productLogo:    "logo.png"
+    productIcon:    "logo.png"
+    productWelcome: "welcome.png"
+
+slideshow:    "show.qml"
+slideshowAPI: 2
+
+style:
+    SidebarBackground:        "#0d1226"
+    SidebarText:              "#c8d4f0"
+    SidebarTextCurrent:       "#ffffff"
+    SidebarBackgroundCurrent: "#2b6ea0"

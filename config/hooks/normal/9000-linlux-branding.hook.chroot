@@ -22,12 +22,15 @@ echo '' >> /etc/issue
 dpkg-divert --quiet --local --rename --add /etc/issue.net
 echo 'Linlux 0.1' > /etc/issue.net
 
-# --- Fond d'écran par défaut (XFCE de Debian passe par desktop-base)
+# --- Fond d'écran par défaut pour XFCE (desktop-base) : XFCE n'est pas dans
+# l'ISO, c'est linlux-logiciels qui le règle une fois XFCE installé sur le poste.
 WP=/usr/share/backgrounds/linlux/linlux.png
-update-alternatives --install /usr/share/images/desktop-base/desktop-background \
-  desktop-background "$WP" 100
-update-alternatives --set desktop-background "$WP"
-if [ -e /usr/share/images/desktop-base/default ]; then
-  dpkg-divert --quiet --local --rename --add /usr/share/images/desktop-base/default
-  ln -sf "$WP" /usr/share/images/desktop-base/default
+if [ -d /usr/share/images/desktop-base ]; then
+  update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+    desktop-background "$WP" 100
+  update-alternatives --set desktop-background "$WP"
+  if [ -e /usr/share/images/desktop-base/default ]; then
+    dpkg-divert --quiet --local --rename --add /usr/share/images/desktop-base/default
+    ln -sf "$WP" /usr/share/images/desktop-base/default
+  fi
 fi

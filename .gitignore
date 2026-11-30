@@ -32,3 +32,12 @@ linwm/linwm-test
 
 # Éditeur
 .idea/
+
+# Générés par build.sh pour linlux-maj
+config/includes.chroot/usr/share/linlux/commit
+config/includes.chroot/usr/share/linlux/fichiers
+
+# VM et fichiers de test locaux
+*.qcow2
+persistence.img.sauvegarde
+binary.modified_timestamps

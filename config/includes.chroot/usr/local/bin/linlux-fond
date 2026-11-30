@@ -1,0 +1,18 @@
+#!/bin/sh
+# linlux-fond — (re)pose le fond d'écran à la taille actuelle de l'écran.
+#
+# Lancé automatiquement :
+#   - au début de la session linwm (autostart) ;
+#   - par linwm à chaque changement de taille d'écran (xrandr, fenêtre de VM
+#     redimensionnée, écran branché / débranché), sinon l'ancienne image
+#     reste à l'ancienne taille et se répète en mosaïque.
+
+[ -n "$DISPLAY" ] || exit 0
+
+FOND=/usr/share/backgrounds/linlux/linlux.png
+
+if command -v feh >/dev/null 2>&1 && [ -f "$FOND" ]; then
+    exec feh --no-fehbg --bg-fill "$FOND"
+else
+    exec xsetroot -solid '#121830'
+fi

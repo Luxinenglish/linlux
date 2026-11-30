@@ -1,0 +1,50 @@
+#!/bin/sh
+# linlux-ecrans — allume tous les écrans branchés à leur meilleure résolution,
+# côte à côte de gauche à droite (le premier devient l'écran principal),
+# et éteint ceux qui sont débranchés.
+#
+# Lancé automatiquement :
+#   - par l'écran de connexion et au début de la session linwm ;
+#   - par linwm à chaque écran branché / débranché, ou quand la fenêtre
+#     de la VM change de taille (la VM propose alors une nouvelle résolution).
+# Ne fait rien si rien n'a changé depuis la dernière fois (--force : refait tout).
+# Pour une disposition sur mesure (écran à gauche, au-dessus…) : arandr.
+
+command -v xrandr >/dev/null 2>&1 || exit 0
+[ -n "$DISPLAY" ] || exit 0
+
+ETAT="${XDG_RUNTIME_DIR:-/tmp}/linlux-ecrans-$(id -u)$(echo "$DISPLAY" | tr -c '0-9\n' '_')"
+
+# Un seul à la fois (linwm peut recevoir plusieurs événements d'affilée)
+exec 9>"$ETAT.verrou"
+command -v flock >/dev/null 2>&1 && flock 9
+
+Q="$(xrandr --query 2>/dev/null)" || exit 0
+
+# Signature : chaque écran branché et sa résolution préférée (marquée « + »)
+SIG="$(printf '%s\n' "$Q" | awk '
+	/^[^ \t]/ { out = $1; conn = ($2 == "connected"); if (conn) printf "%s=", out; next }
+	conn && /^ / && /\+/ && !vu[out]++ { printf "%s ", $1 }')"
+if [ "$1" != "--force" ] && [ -f "$ETAT" ] && [ "$(cat "$ETAT")" = "$SIG" ]; then
+	exit 0
+fi
+
+set --
+PREC=""
+for ligne in $(printf '%s\n' "$Q" | awk '/^[^ \t]/ && $1 != "Screen" { print $1 ":" $2 }'); do
+	sortie="${ligne%%:*}"
+	etat="${ligne#*:}"
+	if [ "$etat" = connected ]; then
+		if [ -z "$PREC" ]; then
+			set -- "$@" --output "$sortie" --auto --primary --pos 0x0
+		else
+			set -- "$@" --output "$sortie" --auto --right-of "$PREC"
+		fi
+		PREC="$sortie"
+	else
+		set -- "$@" --output "$sortie" --off
+	fi
+done
+
+[ -n "$PREC" ] || exit 0          # aucun écran branché : on ne touche à rien
+xrandr "$@" && printf '%s' "$SIG" > "$ETAT"

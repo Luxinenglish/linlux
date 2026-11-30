@@ -1,0 +1,17 @@
+# Bluetooth, dump (disques, firmware), Android, USB, série
+bluez
+bluez-tools
+bluez-hcidump
+bettercap
+blueman
+dcfldd
+gddrescue
+sleuthkit
+testdisk
+flashrom
+openocd
+picocom
+esptool
+adb
+fastboot
+usbutils

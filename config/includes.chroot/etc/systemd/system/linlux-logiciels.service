@@ -1,0 +1,18 @@
+[Unit]
+Description=Linlux : installation des logiciels (si elle n'a pas pu se faire pendant l'installation)
+# jamais dans la session live, et une seule fois
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/var/lib/linlux/logiciels-ok
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/linlux-logiciels
+TimeoutStartSec=infinity
+# pas de réseau : on réessaie un peu plus tard
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

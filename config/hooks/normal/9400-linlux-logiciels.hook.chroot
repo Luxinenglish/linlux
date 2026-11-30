@@ -1,0 +1,19 @@
+#!/bin/sh
+# Les logiciels de Linlux ne sont pas dans l'ISO : ils sont installés sur le
+# poste par /usr/local/sbin/linlux-logiciels :
+#   1. pendant l'installation : deux étapes ajoutées à la fin de Calamares
+#      (après la configuration des dépôts Debian définitifs) ;
+#   2. sinon, au premier démarrage du poste (service linlux-logiciels).
+set -e
+S=/etc/calamares/settings.conf
+
+# Étapes déclarées une seule fois (le hook peut être relancé)
+if ! grep -q 'shellprocess@logiciels' "$S"; then
+	# instances du module « shellprocess » (fichiers dans /etc/calamares/modules)
+	sed -i '/^sequence:/i instances:\n- id: reseau\n  module: shellprocess\n  config: shellprocess-reseau.conf\n- id: logiciels\n  module: shellprocess\n  config: shellprocess-logiciels.conf\n' "$S"
+	# juste avant le démontage final
+	sed -i 's/^\(\s*\)- umount$/\1- shellprocess@reseau\n\1- shellprocess@logiciels\n\1- umount/' "$S"
+fi
+grep -q 'shellprocess@logiciels' "$S" || { echo "settings.conf : étape non ajoutée"; exit 1; }
+
+systemctl enable linlux-logiciels.service

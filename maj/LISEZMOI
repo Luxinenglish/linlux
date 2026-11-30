@@ -1,0 +1,17 @@
+Scripts de mise à jour (lancés par linlux-maj / « linlux --upgrade »)
+====================================================================
+
+Chaque fichier maj/*.sh est lancé UNE SEULE FOIS sur chaque poste, en root,
+dans l'ordre alphabétique, après la copie des fichiers et la compilation
+de linwm. Utile pour ce qu'une simple copie de fichiers ne fait pas :
+activer un service, changer un réglage déjà en place, supprimer un vieux
+paquet, etc.
+
+  - Nommer avec un numéro : 0001-activer-truc.sh, 0002-…
+  - Un script en échec sera relancé à la prochaine mise à jour : il doit
+    pouvoir tourner plusieurs fois sans casse.
+  - Ne jamais renommer un script déjà publié (il serait relancé).
+  - Les hooks de config/hooks/ ne servent qu'à la construction de l'ISO :
+    s'ils doivent aussi s'appliquer aux postes installés, ajouter un script ici.
+
+Postes : liste des scripts déjà faits dans /var/lib/linlux/maj-scripts-faits

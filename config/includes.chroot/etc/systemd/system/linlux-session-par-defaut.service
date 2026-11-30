@@ -1,0 +1,11 @@
+[Unit]
+Description=Linlux : linwm comme session par défaut (premier démarrage)
+Before=display-manager.service
+ConditionPathExists=!/var/lib/linlux/session-par-defaut-faite
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/linlux-session-par-defaut
+
+[Install]
+WantedBy=graphical.target

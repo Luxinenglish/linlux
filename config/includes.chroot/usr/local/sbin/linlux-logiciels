@@ -1,0 +1,314 @@
+#!/bin/sh
+# linlux-logiciels — installe tous les logiciels de Linlux sur le poste.
+#
+# L'ISO ne contient que le minimum pour démarrer et lancer l'installateur.
+# Tout le reste est installé ici, depuis Internet :
+#   - pendant l'installation (étape de Calamares, dans le système installé) ;
+#   - sinon (pas de réseau à ce moment-là) au premier démarrage du poste,
+#     par le service linlux-logiciels.service ;
+#   - ou à la main : sudo linlux-logiciels
+#
+# Listes de paquets Debian : /usr/share/linlux/logiciels/*.list
+# Journal : /var/log/linlux-logiciels.log
+# Une étape qui échoue n'arrête pas les autres ; elle est notée à la fin.
+
+set -u
+export DEBIAN_FRONTEND=noninteractive
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+LISTES=/usr/share/linlux/logiciels
+FAIT=/var/lib/linlux/logiciels-ok
+JOURNAL=/var/log/linlux-logiciels.log
+TMP="$(mktemp -d /tmp/linlux-logiciels.XXXXXX)"
+ECHECS=""
+
+[ "$(id -u)" -eq 0 ] || { echo "À lancer en root : sudo linlux-logiciels"; exit 1; }
+# Dans la session live, on n'installe rien (tout irait en mémoire vive).
+# --installation : lancé par Calamares dans le système installé (dont
+# /proc/cmdline est encore celui de la session live).
+case "${1:-}" in
+	--installation|--force) ;;
+	*) if grep -qw "boot=live" /proc/cmdline 2>/dev/null; then
+		echo "Session live : rien à installer ici (ça se fait pendant l'installation)."
+		exit 0
+	   fi ;;
+esac
+
+mkdir -p "$(dirname "$FAIT")" "$(dirname "$JOURNAL")"
+# Lancé à la main dans un terminal : on affiche aussi la progression
+if [ -t 1 ] && [ -z "${LINLUX_JOURNAL:-}" ]; then
+	LINLUX_JOURNAL=1 "$0" "$@" 2>&1 | tee -a "$JOURNAL"
+	exit 0
+fi
+[ -n "${LINLUX_JOURNAL:-}" ] || exec >>"$JOURNAL" 2>&1
+trap 'rm -rf "$TMP"' EXIT
+echo "===== linlux-logiciels : $(date)"
+
+etape() {  # etape "description" fonction
+	echo "----- $1"
+	if "$2"; then echo "OK : $1"; else echo "ÉCHEC : $1"; ECHECS="$ECHECS\n  - $1"; fi
+}
+
+apti() { apt-get install -y -o Dpkg::Options::=--force-confold "$@"; }
+
+# Lien de téléchargement du dernier fichier publié sur GitHub dont le nom
+# correspond à l'expression régulière : gh_fichier depot/nom 'regex'
+gh_fichier() {
+	curl -fsSL "https://api.github.com/repos/$1/releases/latest" \
+		| jq -r --arg re "$2" '.assets[] | select(.name | test($re)) | .browser_download_url' \
+		| head -n 1
+}
+
+# Raccourci dans le menu des applis : raccourci id "Nom" "commande" icône "Catégories;"
+raccourci() {
+	cat > "/usr/share/applications/$1.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$2
+Exec=$3
+Icon=$4
+Terminal=false
+Categories=$5
+EOF
+}
+
+# ---------------------------------------------------------------- Debian
+
+prerequis() {
+	apt-get update && apti curl wget gpg ca-certificates jq git unzip xz-utils
+}
+
+# Chaque liste d'un coup ; si un paquet pose problème, on refait un par un
+# pour installer quand même tout le reste.
+listes() {
+	ok=0
+	echo "wireshark-common wireshark-common/install-setuid boolean true" | debconf-set-selections
+	for l in "$LISTES"/*.list; do
+		paquets="$(grep -v '^\s*#' "$l" | grep -v '^\s*$' | tr '\n' ' ')"
+		echo "Liste $(basename "$l") : $paquets"
+		apti $paquets && continue
+		for p in $paquets; do apti "$p" || { echo "Paquet impossible : $p"; ok=1; }; done
+	done
+	return $ok
+}
+
+# ---------------------------------------------------------------- Dépôts externes
+
+spotify() {
+	t=/usr/share/keyrings/spotify.gpg
+	# clé du dépôt (expire le 14/02/2027 : à remplacer à ce moment-là)
+	curl -fsSL https://download.spotify.com/debian/pubkey_5384CE82BA52C83A.gpg | gpg --dearmor --yes -o "$t" &&
+	echo "deb [arch=amd64 signed-by=$t] https://repository.spotify.com stable non-free" \
+		> /etc/apt/sources.list.d/spotify.list &&
+	apt-get update && apti spotify-client
+}
+
+spicetify() {
+	u="$(gh_fichier spicetify/cli 'linux-amd64\.tar\.gz$')" && [ -n "$u" ] || return 1
+	mkdir -p /opt/spicetify && curl -fsSL "$u" | tar -xz -C /opt/spicetify &&
+	ln -sf /opt/spicetify/spicetify /usr/local/bin/spicetify &&
+	# spicetify modifie Spotify : les utilisateurs doivent pouvoir y écrire
+	if [ -d /usr/share/spotify ]; then
+		chmod a+wr /usr/share/spotify && chmod -R a+wr /usr/share/spotify/Apps
+	fi
+}
+
+# Dépôt officiel de Rapid7 ; la clé est celle incluse dans leur script msfupdate
+metasploit() {
+	t=/usr/share/keyrings/metasploit-framework.gpg
+	curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb \
+		| sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' \
+		| gpg --dearmor --yes -o "$t" && [ -s "$t" ] || return 1
+	echo "deb [signed-by=$t] https://downloads.metasploit.com/data/releases/metasploit-framework/apt lucid main" \
+		> /etc/apt/sources.list.d/metasploit-framework.list
+	cat > /etc/apt/preferences.d/pin-metasploit.pref <<'PIN'
+Package: metasploit*
+Pin: origin downloads.metasploit.com
+Pin-Priority: 1000
+PIN
+	apt-get update && apti metasploit-framework
+}
+
+discord() {
+	curl -fsSL -o "$TMP/discord.deb" "https://discord.com/api/download?platform=linux&format=deb" &&
+	apti "$TMP/discord.deb"
+}
+
+# ---------------------------------------------------------------- Téléchargements
+
+# Claude Code : comme l'installateur officiel (dernière version, SHA-256 vérifiée),
+# mais dans /opt/claude pour tous les utilisateurs
+claude() {
+	b=https://downloads.claude.ai/claude-code-releases
+	v="$(curl -fsSL "$b/latest")"
+	case "$v" in [0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+	s="$(curl -fsSL "$b/$v/manifest.json" | jq -r '.platforms["linux-x64"].checksum // empty')"
+	[ -n "$s" ] || return 1
+	mkdir -p /opt/claude &&
+	curl -fsSL -o /opt/claude/claude "$b/$v/linux-x64/claude" &&
+	echo "$s  /opt/claude/claude" | sha256sum -c - &&
+	chmod 755 /opt/claude/claude && ln -sf /opt/claude/claude /usr/local/bin/claude &&
+	echo 'export DISABLE_AUTOUPDATER=1' > /etc/profile.d/linlux-claude.sh
+}
+
+ghidra() {
+	u="$(gh_fichier NationalSecurityAgency/ghidra '^ghidra_.*_PUBLIC_.*\.zip$')" && [ -n "$u" ] || return 1
+	curl -fsSL -o "$TMP/ghidra.zip" "$u" && unzip -q "$TMP/ghidra.zip" -d "$TMP/ghidra" || return 1
+	rm -rf /opt/ghidra && mv "$TMP"/ghidra/ghidra_* /opt/ghidra &&
+	ln -sf /opt/ghidra/ghidraRun /usr/local/bin/ghidra &&
+	raccourci ghidra "Ghidra" /opt/ghidra/ghidraRun /opt/ghidra/support/ghidra.ico "Development;Security;"
+}
+
+burp() {
+	curl -fsSL -o "$TMP/burp.sh" "https://portswigger.net/burp/releases/download?product=community&type=Linux" &&
+	sh "$TMP/burp.sh" -q -overwrite -dir /opt/burpsuite &&
+	ln -sf /opt/burpsuite/BurpSuiteCommunity /usr/local/bin/burpsuite &&
+	raccourci burpsuite "Burp Suite Community" /opt/burpsuite/BurpSuiteCommunity \
+		/opt/burpsuite/.install4j/BurpSuiteCommunity.png "Network;Security;"
+}
+
+cyberchef() {
+	u="$(gh_fichier gchq/CyberChef '^CyberChef.*\.zip$')" && [ -n "$u" ] || return 1
+	rm -rf /opt/cyberchef && mkdir -p /opt/cyberchef &&
+	curl -fsSL -o "$TMP/cyberchef.zip" "$u" && unzip -q "$TMP/cyberchef.zip" -d /opt/cyberchef || return 1
+	ln -sf "$(ls /opt/cyberchef/CyberChef_v*.html | head -n 1)" /opt/cyberchef/CyberChef.html &&
+	raccourci cyberchef "CyberChef" "xdg-open /opt/cyberchef/CyberChef.html" accessories-calculator "Utility;Security;"
+}
+
+jadx() {
+	u="$(gh_fichier skylot/jadx '^jadx-[0-9.]+\.zip$')" && [ -n "$u" ] || return 1
+	rm -rf /opt/jadx && mkdir -p /opt/jadx &&
+	curl -fsSL -o "$TMP/jadx.zip" "$u" && unzip -q "$TMP/jadx.zip" -d /opt/jadx || return 1
+	ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx && ln -sf /opt/jadx/bin/jadx-gui /usr/local/bin/jadx-gui &&
+	raccourci jadx-gui "jadx (décompilateur Android)" /opt/jadx/bin/jadx-gui application-x-java "Development;Security;"
+}
+
+deb_github() {  # deb_github depot/nom 'regex'
+	u="$(gh_fichier "$1" "$2")" && [ -n "$u" ] || return 1
+	curl -fsSL -o "$TMP/paquet.deb" "$u" && apti "$TMP/paquet.deb"
+}
+pwndbg()  { deb_github pwndbg/pwndbg '^pwndbg_.*_amd64\.deb$'; }
+radare2() { deb_github radareorg/radare2 '^radare2_.*_amd64\.deb$'; }
+
+scrcpy() {
+	u="$(gh_fichier Genymobile/scrcpy '^scrcpy-linux-x86_64-.*\.tar\.gz$')" && [ -n "$u" ] || return 1
+	rm -rf /opt/scrcpy && mkdir -p /opt/scrcpy &&
+	curl -fsSL "$u" | tar -xz -C /opt/scrcpy --strip-components=1 &&
+	ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy
+}
+
+nikto() {
+	rm -rf /opt/nikto && git clone -q --depth 1 https://github.com/sullo/nikto /opt/nikto &&
+	printf '#!/bin/sh\nexec perl /opt/nikto/program/nikto.pl "$@"\n' > /usr/local/bin/nikto &&
+	chmod 755 /usr/local/bin/nikto
+}
+
+# SecLists : seulement les listes les plus utiles (le dépôt complet fait plus de 1 Go)
+seclists() {
+	rm -rf /usr/share/seclists &&
+	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/danielmiessler/SecLists /usr/share/seclists &&
+	git -C /usr/share/seclists sparse-checkout set \
+		Discovery/Web-Content Discovery/DNS Passwords/Common-Credentials Usernames Fuzzing
+}
+
+sniffle() {
+	rm -rf /opt/sniffle && git clone -q --depth 1 https://github.com/nccgroup/Sniffle /opt/sniffle
+}
+
+# Outils Python, chacun dans son environnement, commandes dans /usr/local/bin
+pipx_outils() {
+	ok=0
+	for o in "git+https://github.com/Pennyw0rth/NetExec" volatility3 frida-tools btlejack pwntools; do
+		PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin PIPX_MAN_DIR=/usr/local/share/man \
+			pipx install --force "$o" || { echo "pipx : échec pour $o"; ok=1; }
+	done
+	return $ok
+}
+
+evil_winrm() { gem install --no-document evil-winrm; }
+
+# ---------------------------------------------------------------- Réglages
+
+reglages() {
+	z=/usr/bin/zsh
+	if [ -x "$z" ]; then
+		# zsh par défaut : nouveaux comptes, et comptes déjà créés (par l'installateur)
+		if grep -q '^#\?DSHELL=' /etc/adduser.conf; then
+			sed -i "s|^#\?DSHELL=.*|DSHELL=$z|" /etc/adduser.conf
+		else
+			echo "DSHELL=$z" >> /etc/adduser.conf
+		fi
+		if [ -f /etc/default/useradd ] && grep -q '^#\? *SHELL=' /etc/default/useradd; then
+			sed -i "s|^#\? *SHELL=.*|SHELL=$z|" /etc/default/useradd
+		else
+			echo "SHELL=$z" >> /etc/default/useradd
+		fi
+		# dossier perso sans ~/.zshrc : on copie celui de Linlux (au lieu de l'assistant de zsh)
+		grep -q "Linlux : config du terminal" /etc/zsh/zshenv 2>/dev/null || cat >> /etc/zsh/zshenv <<'ZSH'
+
+# Linlux : config du terminal par défaut si l'utilisateur n'en a pas
+if [[ -o interactive && ! -e ~/.zshrc && -r /etc/skel/.zshrc && -w ~ ]]; then
+	cp /etc/skel/.zshrc ~/.zshrc
+fi
+ZSH
+	fi
+	# Comptes des utilisateurs : zsh, capture réseau (wireshark), ports série (dialout)
+	getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }' | while read -r u; do
+		[ -x "$z" ] && chsh -s "$z" "$u"
+		for g in wireshark dialout plugdev bluetooth; do
+			getent group "$g" >/dev/null && adduser "$u" "$g" >/dev/null
+		done
+	done
+	# Les comptes créés plus tard ont aussi ces groupes
+	grep -q '^EXTRA_GROUPS=' /etc/adduser.conf ||
+		printf 'ADD_EXTRA_GROUPS=1\nEXTRA_GROUPS="users wireshark dialout plugdev bluetooth"\n' >> /etc/adduser.conf
+
+	# Session XFCE : thème sombre (fichiers présents maintenant qu'XFCE est installé)
+	xs=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+	[ -f "$xs" ] && sed -i 's|\(name="ThemeName" type="string" value="\)[^"]*"|\1Adwaita-dark"|' "$xs"
+	xw=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
+	[ -f "$xw" ] && sed -i 's|\(name="theme" type="string" value="\)[^"]*"|\1Default-hdpi"|' "$xw"
+
+	# Fond d'écran Linlux pour XFCE (desktop-base)
+	wp=/usr/share/backgrounds/linlux/linlux.png
+	if [ -f "$wp" ] && [ -d /usr/share/images/desktop-base ]; then
+		update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+			desktop-background "$wp" 100 && update-alternatives --set desktop-background "$wp"
+	fi
+	return 0
+}
+
+# ---------------------------------------------------------------- C'est parti
+
+etape "Prérequis (curl, gpg, jq…)"           prerequis || { echo "Pas de réseau ?"; exit 1; }
+etape "Paquets Debian (bureau, outils, cyber, matériel, dev)" listes
+etape "Spotify"                               spotify
+etape "Spicetify"                             spicetify
+etape "Metasploit Framework"                  metasploit
+etape "Discord"                               discord
+etape "Claude Code"                           claude
+etape "Ghidra"                                ghidra
+etape "Burp Suite Community"                  burp
+etape "CyberChef"                             cyberchef
+etape "jadx"                                  jadx
+etape "pwndbg"                                pwndbg
+etape "radare2"                               radare2
+etape "scrcpy"                                scrcpy
+etape "nikto"                                 nikto
+etape "SecLists (sélection)"                  seclists
+etape "Sniffle"                               sniffle
+etape "NetExec, Volatility 3, frida, btlejack, pwntools" pipx_outils
+etape "evil-winrm"                            evil_winrm
+etape "Réglages (zsh, groupes, thème)"        reglages
+
+apt-get clean
+if [ -z "$ECHECS" ]; then
+	touch "$FAIT"
+	echo "===== Tout est installé."
+else
+	# on marque quand même comme fait : pas de nouvel essai à chaque démarrage.
+	# Pour réessayer : sudo linlux-logiciels
+	touch "$FAIT"
+	printf "===== Terminé, avec des échecs :$ECHECS\nPour réessayer : sudo linlux-logiciels\n"
+fi
+exit 0

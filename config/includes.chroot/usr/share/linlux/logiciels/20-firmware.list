@@ -1,0 +1,7 @@
+# Tous les firmwares (l'ISO n'a que ceux du Wi-Fi, du réseau et des cartes graphiques)
+firmware-linux
+firmware-linux-nonfree
+firmware-sof-signed
+firmware-nvidia-graphics
+firmware-libertas
+firmware-ti-connectivity

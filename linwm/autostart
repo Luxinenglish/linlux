@@ -1,18 +1,18 @@
 #!/bin/sh
 # Programmes lancés au démarrage de linwm.
 
-# Fond d'écran
-if command -v feh >/dev/null 2>&1 && [ -f /usr/share/backgrounds/linlux/linlux.png ]; then
-    feh --no-fehbg --bg-fill /usr/share/backgrounds/linlux/linlux.png
-else
-    xsetroot -solid '#121830'
-fi
+# Fond d'écran (linwm le repose aussi à chaque changement de taille d'écran)
+linlux-fond
 
-# Texte à droite de la barre : date et heure.
+# Texte à droite de la barre : date, heure locale, heure à Séoul et à Washington.
 # (s'arrête tout seul quand la session se ferme, car xsetroot échoue)
-while xsetroot -name "$(date '+%a %d %b  %H:%M')"; do
+while xsetroot -name "$(date '+%a %d %b  %H:%M')  |  Séoul $(TZ=Asia/Seoul date +%H:%M)  |  Washington $(TZ=America/New_York date +%H:%M)"; do
     sleep 20
 done &
+
+# Dans une VM SPICE (virt-manager) : taille d'écran qui suit la fenêtre,
+# presse-papiers partagé. Ne fait rien sur une vraie machine.
+command -v spice-vdagent >/dev/null 2>&1 && spice-vdagent
 
 # Spicetify (thème Spotify) pour l'utilisateur
 linlux-spicetify &

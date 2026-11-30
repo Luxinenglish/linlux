@@ -10,6 +10,7 @@ for v in 3.0 4.0; do
 gtk-theme-name=Adwaita-dark
 gtk-application-prefer-dark-theme=1
 gtk-font-name=Noto Sans 10
+gtk-cursor-theme-name=Adwaita
 INI
 done
 
@@ -18,6 +19,7 @@ cat > /usr/share/glib-2.0/schemas/90_linlux.gschema.override <<'OVR'
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
 gtk-theme='Adwaita-dark'
+cursor-theme='Adwaita'
 OVR
 glib-compile-schemas /usr/share/glib-2.0/schemas
 

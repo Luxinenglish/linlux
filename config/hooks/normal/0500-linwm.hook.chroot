@@ -1,9 +1,13 @@
 #!/bin/sh
-# Compile et installe linwm (les sources sont copiées par build.sh)
+# Compile et installe linwm (les sources sont copiées par build.sh).
+# Les outils de compilation sont retirés ensuite pour garder l'ISO légère :
+# ils sont réinstallés sur le poste (60-dev.list), où linwm-dev peut s'en servir.
 set -e
-DEPS="build-essential pkg-config libx11-dev libxft-dev"
+DEPS="build-essential pkg-config libx11-dev libxft-dev libxinerama-dev libxrandr-dev libxcursor-dev"
 apt-get install -y --no-install-recommends $DEPS
 make -C /usr/src/linwm clean install PREFIX=/usr
 make -C /usr/src/linwm clean
-# On garde les outils de compilation : « linwm-dev » s'en sert pour
-# recompiler linwm directement dans la VM, sans reconstruire l'ISO.
+# bibliothèques dont linwm a besoin pour tourner : à garder
+apt-mark manual libx11-6 libxft2 libxinerama1 libxrandr2 libxcursor1 libfontconfig1
+apt-get purge -y $DEPS
+apt-get autoremove --purge -y

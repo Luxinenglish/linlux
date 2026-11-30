@@ -1,0 +1,10 @@
+#!/bin/sh
+# Premier démarrage du système installé : linwm comme session par défaut.
+# Filet de sécurité si l'installateur (Calamares) a écrit XFCE dans la
+# configuration de l'écran de connexion. Ne tourne qu'une fois.
+C=/etc/lightdm/lightdm.conf
+if [ -f "$C" ]; then
+	sed -i -E 's/^(user-session|autologin-session)=xfce$/\1=linwm/' "$C"
+fi
+mkdir -p /var/lib/linlux
+touch /var/lib/linlux/session-par-defaut-faite

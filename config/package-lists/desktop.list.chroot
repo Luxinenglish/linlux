@@ -1,21 +1,13 @@
-# Bureau XFCE
-xfce4
-xfce4-goodies
+# Session live minimale : juste de quoi démarrer, se connecter et installer.
+# Tout le reste (XFCE, Firefox, outils…) est installé sur le poste pendant
+# l'installation : voir /usr/share/linlux/logiciels et linlux-logiciels.
+xorg
 lightdm
 lightdm-gtk-greeter
 network-manager
-network-manager-gnome
-pipewire-audio
-pavucontrol
-gvfs-backends
-fonts-noto
+xfce4-terminal
+fonts-noto-core
 fonts-noto-color-emoji
-# Applications
-firefox-esr
-firefox-esr-l10n-fr
-file-roller
-mousepad
-ristretto
 # Installateur graphique
 calamares
 calamares-settings-debian

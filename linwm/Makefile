@@ -1,6 +1,6 @@
 # linwm — make / make install / make test
 PREFIX ?= /usr/local
-PKGS    = x11 xft
+PKGS    = x11 xft xinerama xrandr xcursor
 CFLAGS += -std=c99 -Wall -Wextra -Wno-unused-parameter -O2 -D_DEFAULT_SOURCE \
           $(shell pkg-config --cflags $(PKGS))
 LDLIBS += $(shell pkg-config --libs $(PKGS))
@@ -13,7 +13,7 @@ linwm: linwm.c config.h
 # Version de test : touche Alt + xterm (pour tester dans Xephyr sans
 # entrer en conflit avec les raccourcis de ton bureau actuel)
 linwm-test: linwm.c config.h
-	$(CC) $(CFLAGS) -DMODKEY=Mod1Mask -DTERMINAL='"xterm"' -o $@ linwm.c $(LDFLAGS) $(LDLIBS)
+	$(CC) $(CFLAGS) -DMODKEY=Mod1Mask -DTERMINAL='"xterm"' -DTAPKEY=XK_Alt_L -o $@ linwm.c $(LDFLAGS) $(LDLIBS)
 
 test: linwm-test
 	./test-nested.sh

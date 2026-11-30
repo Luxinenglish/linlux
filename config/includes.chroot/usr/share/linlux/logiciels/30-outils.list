@@ -1,0 +1,13 @@
+# Terminal et outils de base
+zsh
+zsh-autosuggestions
+zsh-syntax-highlighting
+fzf
+bash-completion
+curl
+wget
+git
+vim
+micro
+htop
+python3-pip

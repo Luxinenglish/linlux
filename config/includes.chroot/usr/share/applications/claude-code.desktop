@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Claude Code
+Comment=Assistant de programmation d'Anthropic, dans le terminal
+TryExec=claude
+Exec=x-terminal-emulator -e claude
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;

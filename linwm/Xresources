@@ -7,3 +7,7 @@ XTerm*faceSize:     11
 XTerm*scrollBar:    false
 Xmessage*background: #121830
 Xmessage*foreground: #c8d4f0
+! Même thème et même taille de curseur partout (linwm-session ajuste la
+! taille sur les écrans haute résolution)
+Xcursor.theme: Adwaita
+Xcursor.size:  24

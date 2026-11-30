@@ -1,0 +1,65 @@
+# Construit l'ISO de Linlux et la publie comme version STABLE (release GitHub)
+# à chaque push sur master dont le dernier commit commence par « STABLE ».
+#   git commit -m "STABLE : nouvelle barre de linwm" && git push
+# Les postes installés la reçoivent ensuite avec : linlux-maj --upgrade
+name: ISO stable
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:        # bouton « Run workflow » : build à la main
+
+permissions:
+  contents: write           # pour créer la release
+
+concurrency:
+  group: iso-stable
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'STABLE')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # live-build a besoin de chroot/mount : conteneur Debian 13 privilégié
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - name: Outils de build
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends live-build debootstrap \
+            debian-archive-keyring cpio wget xorriso squashfs-tools mtools \
+            dosfstools grub-pc-bin grub-efi-amd64-bin sudo git make ca-certificates zstd
+
+      - uses: actions/checkout@v4
+
+      - name: Construction de l'ISO
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ./build.sh
+
+      - name: Préparation de la release
+        id: version
+        run: |
+          TAG="stable-$(date -u +%Y%m%d-%H%M)"
+          ISO="linlux-$TAG-amd64.iso"
+          mv linlux-amd64.hybrid.iso "$ISO"
+          sha256sum "$ISO" > "$ISO.sha256"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "iso=$ISO" >> "$GITHUB_OUTPUT"
+          # notes : le message du commit, sans le mot STABLE
+          git log -1 --format=%B | sed '1s/^STABLE *[:-]* *//' > notes.md
+          printf '\n---\nMise à jour d’un poste installé : `linlux-maj --upgrade`\n' >> notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Linlux ${{ steps.version.outputs.tag }}
+          body_path: notes.md
+          make_latest: true
+          files: |
+            ${{ steps.version.outputs.iso }}
+            ${{ steps.version.outputs.iso }}.sha256
