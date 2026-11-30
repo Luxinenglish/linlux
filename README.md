@@ -130,7 +130,7 @@ Ce qui est installé :
   ddrescue, Volatility 3, adb, scrcpy, jadx, frida…
 - **Dev** : gcc, clang, cmake, Python, Node.js, Go, gdb + pwndbg, radare2, pwntools, podman,
   neovim, tmux, ripgrep, jq, gh…
-- **Autres** : Claude Code (`claude`), Discord, Spotify (+ Spicetify).
+- **Autres** : Claude Code (`claude`), headcoach (`hc`, tableau de bord des sessions Claude Code : `hc hooks install && hc service install` une fois par utilisateur), Discord, Spotify (+ Spicetify).
 
 L'utilisateur est ajouté aux groupes `wireshark` et `dialout` (capture réseau et ports série sans sudo).
 

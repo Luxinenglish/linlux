@@ -7,6 +7,8 @@
 #   - sinon (pas de réseau à ce moment-là) au premier démarrage du poste,
 #     par le service linlux-logiciels.service ;
 #   - ou à la main : sudo linlux-logiciels
+#   - seulement certaines étapes : sudo linlux-logiciels headcoach claude
+#     (noms des fonctions plus bas ; utilisé par les scripts maj/ de linlux-maj)
 #
 # Listes de paquets Debian : /usr/share/linlux/logiciels/*.list
 # Journal : /var/log/linlux-logiciels.log
@@ -26,25 +28,36 @@ ECHECS=""
 # Dans la session live, on n'installe rien (tout irait en mémoire vive).
 # --installation : lancé par Calamares dans le système installé (dont
 # /proc/cmdline est encore celui de la session live).
-case "${1:-}" in
-	--installation|--force) ;;
-	*) if grep -qw "boot=live" /proc/cmdline 2>/dev/null; then
-		echo "Session live : rien à installer ici (ça se fait pendant l'installation)."
-		exit 0
-	   fi ;;
-esac
+LIVE_OK=0; SEULEMENT=""
+for a in "$@"; do
+	case "$a" in
+		--installation|--force) LIVE_OK=1 ;;
+		-*) echo "Option inconnue : $a"; exit 1 ;;
+		*) SEULEMENT="$SEULEMENT $a " ;;
+	esac
+done
+if [ "$LIVE_OK" -eq 0 ] && grep -qw "boot=live" /proc/cmdline 2>/dev/null; then
+	echo "Session live : rien à installer ici (ça se fait pendant l'installation)."
+	exit 0
+fi
 
 mkdir -p "$(dirname "$FAIT")" "$(dirname "$JOURNAL")"
 # Lancé à la main dans un terminal : on affiche aussi la progression
 if [ -t 1 ] && [ -z "${LINLUX_JOURNAL:-}" ]; then
-	LINLUX_JOURNAL=1 "$0" "$@" 2>&1 | tee -a "$JOURNAL"
-	exit 0
+	rm -rf "$TMP"
+	{ LINLUX_JOURNAL=1 "$0" "$@" 2>&1; echo $? > "$JOURNAL.code"; } | tee -a "$JOURNAL"
+	code="$(cat "$JOURNAL.code" 2>/dev/null || echo 0)"; rm -f "$JOURNAL.code"
+	exit "$code"
 fi
 [ -n "${LINLUX_JOURNAL:-}" ] || exec >>"$JOURNAL" 2>&1
 trap 'rm -rf "$TMP"' EXIT
 echo "===== linlux-logiciels : $(date)"
 
 etape() {  # etape "description" fonction
+	# étapes choisies en argument : on saute les autres (sauf les prérequis)
+	if [ -n "$SEULEMENT" ] && [ "$2" != prerequis ]; then
+		case "$SEULEMENT" in *" $2 "*) ;; *) return 0 ;; esac
+	fi
 	echo "----- $1"
 	if "$2"; then echo "OK : $1"; else echo "ÉCHEC : $1"; ECHECS="$ECHECS\n  - $1"; fi
 }
@@ -149,6 +162,19 @@ claude() {
 	echo "$s  /opt/claude/claude" | sha256sum -c - &&
 	chmod 755 /opt/claude/claude && ln -sf /opt/claude/claude /usr/local/bin/claude &&
 	echo 'export DISABLE_AUTOUPDATER=1' > /etc/profile.d/linlux-claude.sh
+}
+
+# headcoach (rouxlabs) : tableau de bord des sessions Claude Code, dans le
+# terminal et le navigateur. Binaire publié sur GitHub, SHA-256 vérifiée.
+# Chaque utilisateur l'active ensuite : hc hooks install && hc service install
+headcoach() {
+	u=https://github.com/rouxlabs/headcoach/releases/latest/download
+	mkdir -p "$TMP/hc" &&
+	curl -fsSL -o "$TMP/hc/hc-linux-amd64" "$u/hc-linux-amd64" &&
+	curl -fsSL -o "$TMP/hc/SHA256SUMS" "$u/SHA256SUMS" &&
+	( cd "$TMP/hc" && grep ' hc-linux-amd64$' SHA256SUMS | sha256sum -c - ) || return 1
+	install -Dm755 "$TMP/hc/hc-linux-amd64" /opt/headcoach/hc &&
+	ln -sf /opt/headcoach/hc /usr/local/bin/hc
 }
 
 ghidra() {
@@ -287,6 +313,7 @@ etape "Spicetify"                             spicetify
 etape "Metasploit Framework"                  metasploit
 etape "Discord"                               discord
 etape "Claude Code"                           claude
+etape "headcoach (tableau des sessions Claude Code)" headcoach
 etape "Ghidra"                                ghidra
 etape "Burp Suite Community"                  burp
 etape "CyberChef"                             cyberchef
@@ -310,5 +337,7 @@ else
 	# Pour réessayer : sudo linlux-logiciels
 	touch "$FAIT"
 	printf "===== Terminé, avec des échecs :$ECHECS\nPour réessayer : sudo linlux-logiciels\n"
+	# étapes choisies (scripts maj/) : l'échec est signalé pour être retenté
+	[ -z "$SEULEMENT" ] || exit 1
 fi
 exit 0
