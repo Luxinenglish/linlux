@@ -41,3 +41,6 @@ config/includes.chroot/usr/share/linlux/fichiers
 *.qcow2
 persistence.img.sauvegarde
 binary.modified_timestamps
+/.t
+/linwm/.t
+/test
