@@ -274,6 +274,8 @@ deb_github() {  # deb_github depot/nom 'regex'
 }
 pwndbg()  { deb_github pwndbg/pwndbg '^pwndbg_.*_amd64\.deb$'; }
 radare2() { deb_github radareorg/radare2 '^radare2_.*_amd64\.deb$'; }
+# Obsidian (notes en Markdown) : .deb officiel publié sur GitHub
+obsidian() { deb_github obsidianmd/obsidian-releases '^obsidian_.*_amd64\.deb$'; }
 
 # VeraCrypt : .deb officiel publié sur GitHub (pas dans Debian). La liste des
 # SHA-256 est signée par l'équipe VeraCrypt : on vérifie la signature avec leur
@@ -417,6 +419,7 @@ etape "Spotify"                               spotify
 etape "Spicetify"                             spicetify
 etape "Metasploit Framework"                  metasploit
 etape "Discord"                               discord
+etape "Obsidian"                              obsidian
 etape "Claude Code"                           claude
 etape "headcoach (tableau des sessions Claude Code)" headcoach
 etape "Ghidra"                                ghidra
