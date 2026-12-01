@@ -20,7 +20,13 @@ printf 'Xft.dpi: %s\nXcursor.theme: %s\nXcursor.size: %s\n' \
 	"$DPI" "$XCURSOR_THEME" "$XCURSOR_SIZE" | xrdb -merge
 xsetroot -cursor_name left_ptr
 
-# 3. Programmes de démarrage
+# 3. Clés SSH : l'agent du trousseau (gcr), qui retient les phrases de passe
+#    et voit les clés gérées dans « Mots de passe et clés » (seahorse)
+if [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/ssh" ]; then
+	export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gcr/ssh"
+fi
+
+# 4. Programmes de démarrage
 if [ -x "$HOME/.config/linwm/autostart" ]; then
 	"$HOME/.config/linwm/autostart" &
 elif [ -x /etc/xdg/linwm/autostart ]; then

@@ -19,3 +19,13 @@ xinput
 gnome-calculator
 # fenêtre de mot de passe pour les Paramètres (fuseau horaire, mises à jour…)
 mate-polkit
+# Courriel et clés : Thunderbird (signer / chiffrer ses mails avec OpenPGP),
+# « Mots de passe et clés » (seahorse : clés GPG et SSH), fenêtre de mot de
+# passe pour gpg et ssh, trousseau (retient les phrases de passe)
+thunderbird
+thunderbird-l10n-fr
+seahorse
+gnupg
+pinentry-gnome3
+gnome-keyring
+ssh-askpass-gnome
