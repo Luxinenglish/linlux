@@ -1,11 +1,34 @@
 {
   "policies": {
-    "PictureInPicture": { "Enabled": true, "Locked": false },
+    "PictureInPicture": {
+      "Enabled": true,
+      "Locked": false
+    },
     "Preferences": {
-      "media.videocontrols.picture-in-picture.enabled":                 { "Value": true, "Status": "default" },
-      "media.videocontrols.picture-in-picture.video-toggle.enabled":    { "Value": true, "Status": "default" },
-      "media.videocontrols.picture-in-picture.video-toggle.min-video-secs": { "Value": 0, "Status": "default" },
-      "media.videocontrols.picture-in-picture.keyboard-toggle.enabled": { "Value": true, "Status": "default" }
-    }
+      "media.videocontrols.picture-in-picture.enabled": {
+        "Value": true,
+        "Status": "default"
+      },
+      "media.videocontrols.picture-in-picture.video-toggle.enabled": {
+        "Value": true,
+        "Status": "default"
+      },
+      "media.videocontrols.picture-in-picture.video-toggle.min-video-secs": {
+        "Value": 0,
+        "Status": "default"
+      },
+      "media.videocontrols.picture-in-picture.keyboard-toggle.enabled": {
+        "Value": true,
+        "Status": "default"
+      }
+    },
+    "Bookmarks": [
+      {
+        "Title": "Bienvenue sur Linlux",
+        "URL": "file:///usr/share/linlux/bienvenue.html",
+        "Favicon": "file:///etc/calamares/branding/linlux/logo.png",
+        "Placement": "toolbar"
+      }
+    ]
   }
 }
