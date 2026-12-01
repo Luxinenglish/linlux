@@ -11,6 +11,7 @@
 ![linwm](https://img.shields.io/badge/WM-linwm_(maison)-2b6ea0?style=for-the-badge)
 ![Langue](https://img.shields.io/badge/🇫🇷-français-121830?style=for-the-badge)
 ![Build](https://img.shields.io/badge/ISO-GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+![Licence](https://img.shields.io/badge/licence-Ouverte_2.0_(Etalab)-E1000F?style=for-the-badge)
 
 </div>
 
@@ -204,6 +205,12 @@ La session live garde tes fichiers d'un démarrage à l'autre si elle trouve une
   sudo mount /dev/sdX3 /mnt && echo "/ union" | sudo tee /mnt/persistence.conf && sudo umount /mnt
   ```
   > ⚠️ Vérifie `/dev/sdX` et le numéro de partition avec `lsblk`.
+
+---
+
+## 📄 Licence
+
+Linlux est publié sous **[Licence Ouverte 2.0](LICENSE.md)** (Etalab) : réutilisation libre et gratuite, y compris commerciale, à la seule condition de **mentionner la paternité** (« Linlux »). Compatible CC-BY, ODbL et OGL.
 
 ---
 
