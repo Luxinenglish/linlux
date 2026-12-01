@@ -34,16 +34,17 @@ Les postes installés suivent la dernière **version STABLE** de
 [github.com/Luxinenglish/linlux](https://github.com/Luxinenglish/linlux) :
 
 ```sh
-linlux-maj --update        # y a-t-il une mise à jour ? (liste les nouveautés)
+linlux-maj --update        # y a-t-il une mise à jour ? (Linlux + apt-get update)
 linlux-maj --upgrade       # l'installer (demande confirmation)
 linlux-maj --upgrade -y    # sans confirmation
 ```
 
 Une mise à jour copie `config/includes.chroot/` à la racine (et supprime les
 fichiers retirés du dépôt), installe les paquets ajoutés aux listes de
-`logiciels/`, met à jour Debian (`--sans-debian` pour l'éviter), recompile
-linwm, puis lance une seule fois les nouveaux scripts de `maj/` (voir
-`maj/LISEZMOI`). Journal : `/var/log/linlux-maj.log`.
+`logiciels/`, met à jour Debian (`apt-get update` + `full-upgrade` ;
+`--sans-debian` pour l'éviter), recompile linwm, puis lance une seule fois les
+nouveaux scripts de `maj/` (voir `maj/LISEZMOI`). Si Linlux est déjà à jour,
+`--upgrade` met quand même à jour les paquets Debian. Journal : `/var/log/linlux-maj.log`.
 
 **Publier une version STABLE** : pousser sur `master` un commit dont le message
 commence par `STABLE` :

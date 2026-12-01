@@ -1,11 +1,12 @@
 #!/bin/sh
 # linlux-maj — met Linlux à jour depuis son dépôt GitHub.
 #
-#   linlux-maj --update            cherche une mise à jour (ne change rien)
+#   linlux-maj --update            cherche une mise à jour de Linlux et des
+#                                  paquets Debian (apt-get update ; n'installe rien)
 #   linlux-maj --upgrade           l'installe (demande confirmation, puis sudo)
 #   linlux-maj --upgrade -y        l'installe sans rien demander
-#     options de --upgrade :  --force        réapplique même si déjà à jour
-#                             --sans-debian  ne met pas à jour les paquets Debian
+#     options :  --force        réapplique Linlux même si déjà à jour
+#                --sans-debian  ignore les paquets Debian (ni update ni upgrade)
 #
 # Code de sortie de --update : 0 = mise à jour dispo, 1 = à jour, 2 = erreur.
 #
@@ -18,10 +19,13 @@
 #   1. copie config/includes.chroot/ à la racine (scripts, réglages, thèmes…),
 #      et supprime les fichiers Linlux qui ont été retirés du dépôt ;
 #   2. installe les paquets ajoutés aux listes (usr/share/linlux/logiciels/*.list)
-#      et met à jour les paquets Debian ;
+#      et met à jour les paquets Debian (apt-get update + full-upgrade) ;
 #   3. recompile et réinstalle linwm ;
 #   4. lance une seule fois chaque script de maj/ (migrations : réglages à
 #      changer sur les postes déjà installés).
+#
+# Même quand Linlux est déjà à jour, --upgrade met à jour les paquets Debian
+# (sauf avec --sans-debian).
 #
 # Journal : /var/log/linlux-maj.log
 
@@ -38,7 +42,7 @@ FICHIERS="$ETAT/maj-fichiers"      # fichiers posés par la dernière mise à jo
 FAITS="$ETAT/maj-scripts-faits"    # scripts de maj/ déjà lancés
 JOURNAL=/var/log/linlux-maj.log
 
-aide() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+aide() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
 
 ACTION=""; OUI=0; FORCE=0; DEBIAN=1
 for a in "$@"; do
@@ -88,7 +92,7 @@ nouveautes() {
 
 # ---------------------------------------------------------------- --update
 
-verifier() {
+verifier_linlux() {
 	commit_distant || { echo "Impossible de joindre GitHub (pas de réseau ?), ou aucune version STABLE publiée."; return 2; }
 	local_="$(commit_local)"
 	if [ "$distant" = "$local_" ]; then
@@ -98,8 +102,36 @@ verifier() {
 	echo "Mise à jour de Linlux disponible : $(echo "$local_" | cut -c1-7) → $CIBLE ($(echo "$distant" | cut -c1-7))"
 	n="$(nouveautes "$local_" "$distant")"
 	[ -n "$n" ] && printf "Nouveautés :\n%s\n" "$n"
-	echo "Pour l'installer : linlux-maj --upgrade"
 	return 0
+}
+
+# apt-get update (en root : sudo, qui ne demande le mot de passe que dans un
+# terminal), puis compte les paquets Debian à mettre à jour.
+verifier_debian() {
+	if [ "$(id -u)" -eq 0 ]; then
+		apt-get update -qq >/dev/null 2>&1
+	elif [ -t 0 ]; then
+		sudo apt-get update -qq >/dev/null 2>&1
+	else
+		sudo -n apt-get update -qq >/dev/null 2>&1
+	fi || echo "(liste des paquets Debian non rafraîchie : apt-get update impossible)"
+	n="$(apt-get -s -o Debug::NoLocking=1 full-upgrade 2>/dev/null | grep -c '^Inst ')"
+	if [ "${n:-0}" -gt 0 ]; then
+		echo "Mises à jour Debian disponibles : $n paquet(s)."
+		return 0
+	fi
+	echo "Paquets Debian à jour."
+	return 1
+}
+
+# 0 = quelque chose à installer, 1 = tout est à jour, 2 = erreur
+verifier() {
+	verifier_linlux; r=$?
+	if [ "$DEBIAN" -eq 1 ]; then
+		verifier_debian && r=0
+	fi
+	[ "$r" -eq 0 ] && echo "Pour l'installer : linlux-maj --upgrade"
+	return $r
 }
 
 if [ "$ACTION" = update ]; then
@@ -153,13 +185,22 @@ etape() {  # etape "description" fonction
 
 apti() { apt-get install -y -o Dpkg::Options::=--force-confold "$@"; }
 
-commit_distant || { echo "Impossible de joindre GitHub (pas de réseau ?), ou aucune version STABLE publiée."; exit 1; }
-local_="$(commit_local)"
-echo "Installé : $local_"
-echo "GitHub   : $distant ($DEPOT, $CIBLE)"
-if [ "$distant" = "$local_" ] && [ "$FORCE" -eq 0 ]; then
-	echo "Linlux est déjà à jour."
-	exit 0
+LINLUX=1   # 0 = Linlux déjà à jour (ou GitHub injoignable) : paquets Debian seulement
+if ! commit_distant; then
+	echo "Impossible de joindre GitHub (pas de réseau ?), ou aucune version STABLE publiée."
+	ECHECS="$ECHECS\n  - Téléchargement depuis GitHub"
+	LINLUX=0
+else
+	local_="$(commit_local)"
+	echo "Installé : $local_"
+	echo "GitHub   : $distant ($DEPOT, $CIBLE)"
+	if [ "$distant" = "$local_" ] && [ "$FORCE" -eq 0 ]; then
+		echo "Linlux est déjà à jour."
+		LINLUX=0
+	fi
+fi
+if [ "$LINLUX" -eq 0 ] && [ "$DEBIAN" -eq 0 ]; then
+	[ -z "$ECHECS" ] && exit 0 || exit 1
 fi
 
 # ---- 1. Téléchargement du dépôt à ce commit précis
@@ -169,7 +210,10 @@ telecharger() {
 		| tar -xz -C "$SRC" --strip-components=1 &&
 	[ -d "$SRC/config/includes.chroot" ]
 }
-etape "Téléchargement depuis GitHub" telecharger || { echo "Mise à jour annulée."; exit 1; }
+if [ "$LINLUX" -eq 1 ]; then
+	etape "Téléchargement depuis GitHub" telecharger
+	[ -z "$ECHECS" ] || { echo "Mise à jour annulée."; exit 1; }
+fi
 
 # ---- 2. Fichiers du système
 fichiers() {
@@ -193,13 +237,13 @@ fichiers() {
 	systemctl daemon-reload 2>/dev/null
 	return 0
 }
-etape "Fichiers Linlux" fichiers
+[ "$LINLUX" -eq 0 ] || etape "Fichiers Linlux" fichiers
 
 # ---- 3. Paquets
 paquets() {
 	apt-get update || return 1
 	ok=0
-	for l in /usr/share/linlux/logiciels/*.list; do
+	[ "$LINLUX" -eq 1 ] && for l in /usr/share/linlux/logiciels/*.list; do
 		[ -f "$l" ] || continue
 		liste="$(grep -v '^\s*#' "$l" | grep -v '^\s*$' | tr '\n' ' ')"
 		[ -n "$liste" ] || continue
@@ -220,7 +264,7 @@ paquets() {
 	fi
 	return $ok
 }
-etape "Paquets (Debian + listes Linlux)" paquets
+etape "Paquets (apt-get update / upgrade + listes Linlux)" paquets
 
 # ---- 4. linwm
 linwm() {
@@ -231,7 +275,7 @@ linwm() {
 	fi
 	make -s -C "$SRC/linwm" clean install PREFIX=/usr
 }
-etape "linwm (compilation)" linwm
+[ "$LINLUX" -eq 0 ] || etape "linwm (compilation)" linwm
 
 # ---- 5. Scripts de migration (une seule fois chacun, dans l'ordre)
 migrations() {
@@ -247,14 +291,18 @@ migrations() {
 	done
 	return $ok
 }
-etape "Scripts de mise à jour (maj/)" migrations
+[ "$LINLUX" -eq 0 ] || etape "Scripts de mise à jour (maj/)" migrations
 
 # ---------------------------------------------------------------- Fin
 
 if [ -z "$ECHECS" ]; then
-	echo "$distant" > "$COMMIT"
-	echo "===== Linlux est à jour ($distant)."
-	echo "linwm : relancé à la prochaine session (ou tout de suite : xsetroot -name linwm:restart)."
+	if [ "$LINLUX" -eq 1 ]; then
+		echo "$distant" > "$COMMIT"
+		echo "===== Linlux est à jour ($distant)."
+		echo "linwm : relancé à la prochaine session (ou tout de suite : xsetroot -name linwm:restart)."
+	else
+		echo "===== Paquets Debian à jour."
+	fi
 else
 	# commit non enregistré : la prochaine mise à jour réessaiera tout
 	printf "===== Terminé, avec des échecs :$ECHECS\nPour réessayer : linlux-maj --upgrade\n"
