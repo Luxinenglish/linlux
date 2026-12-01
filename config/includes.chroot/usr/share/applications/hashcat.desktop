@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hashcat
+Comment=Casser des empreintes de mots de passe (listes de mots : /usr/share/wordlists)
+TryExec=hashcat
+Exec=x-terminal-emulator -e sh -c 'cd /usr/share/wordlists 2>/dev/null; hashcat --help | head -n 40; echo; echo "Listes de mots : /usr/share/wordlists  (rockyou.txt, seclists, john.lst, regles-hashcat)"; echo "Exemple : hashcat -m 0 -a 0 empreintes.txt rockyou.txt"; exec "${SHELL:-sh}"'
+Icon=dialog-password
+Terminal=false
+Categories=System;Security;
+Keywords=hash;mot de passe;password;crack;wordlist;

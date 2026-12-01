@@ -261,7 +261,25 @@ seclists() {
 	rm -rf /usr/share/seclists &&
 	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/danielmiessler/SecLists /usr/share/seclists &&
 	git -C /usr/share/seclists sparse-checkout set \
-		Discovery/Web-Content Discovery/DNS Passwords/Common-Credentials Usernames Fuzzing
+		Discovery/Web-Content Discovery/DNS Passwords/Common-Credentials \
+		Passwords/Default-Credentials Passwords/WiFi-WPA Usernames Fuzzing
+}
+
+# Listes de mots dans /usr/share/wordlists (comme sous Kali) : rockyou.txt
+# (depuis SecLists), plus des liens vers SecLists et la liste de john.
+wordlists() {
+	w=/usr/share/wordlists
+	mkdir -p "$w" &&
+	if [ ! -s "$w/rockyou.txt" ]; then
+		curl -fsSL -o "$TMP/rockyou.tar.gz" \
+			https://github.com/danielmiessler/SecLists/raw/master/Passwords/Leaked-Databases/rockyou.txt.tar.gz &&
+		tar -xzf "$TMP/rockyou.tar.gz" -C "$TMP" &&
+		mv "$TMP/rockyou.txt" "$w/rockyou.txt" || return 1
+	fi
+	ln -sfn /usr/share/seclists "$w/seclists"
+	[ -f /usr/share/john/password.lst ] && ln -sfn /usr/share/john/password.lst "$w/john.lst"
+	[ -d /usr/share/hashcat/rules ] && ln -sfn /usr/share/hashcat/rules "$w/regles-hashcat"
+	chmod -R a+rX "$w"
 }
 
 sniffle() {
@@ -351,6 +369,7 @@ etape "scrcpy"                                scrcpy
 etape "VeraCrypt"                             veracrypt
 etape "nikto"                                 nikto
 etape "SecLists (sélection)"                  seclists
+etape "Listes de mots (rockyou…)"             wordlists
 etape "Sniffle"                               sniffle
 etape "NetExec, Volatility 3, frida, btlejack, pwntools" pipx_outils
 etape "evil-winrm"                            evil_winrm

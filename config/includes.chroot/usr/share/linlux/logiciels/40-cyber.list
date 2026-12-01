@@ -15,6 +15,11 @@ gobuster
 whatweb
 libnet-ssleay-perl
 hashcat
+# OpenCL sur le processeur : hashcat marche aussi sans carte graphique (et en VM)
+pocl-opencl-icd
+# générateurs de listes de mots
+crunch
+cewl
 john
 hydra
 python3-impacket
