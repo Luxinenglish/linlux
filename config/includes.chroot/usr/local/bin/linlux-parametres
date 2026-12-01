@@ -1291,9 +1291,77 @@ class PageDate(Page):
 
 # ------------------------------------------------------------- Mises à jour
 
+class Journal(Gtk.Box):
+    """Lance une commande et affiche ce qu'elle écrit, au fur et à mesure."""
+
+    def __init__(self, hauteur=320):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.attente = Gtk.Spinner(halign=Gtk.Align.START)
+        self.pack_start(self.attente, False, False, 0)
+        self.tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                               left_margin=10, right_margin=10, top_margin=8, bottom_margin=8)
+        self.tv.get_style_context().add_class("journal")
+        self.texte = self.tv.get_buffer()
+        sc = Gtk.ScrolledWindow(min_content_height=hauteur)
+        sc.add(self.tv)
+        self.pack_start(sc, True, True, 0)
+        self.en_cours = False
+
+    def lancer(self, cmd, fini=None):
+        if self.en_cours:
+            return
+        self.en_cours = True
+        self.attente.start()
+        self.texte.set_text("$ " + " ".join(cmd) + "\n")
+        env = dict(os.environ, PATH=chemin_complet(), TERM="dumb")
+
+        def travail():
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, text=True, env=env)
+            except OSError as e:
+                GLib.idle_add(self.ajoute, f"{e}\n")
+                return -1
+            for l in p.stdout:
+                GLib.idle_add(self.ajoute, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l))
+            return p.wait()
+
+        def termine(code):
+            self.en_cours = False
+            self.attente.stop()
+            self.ajoute({0: "\n✔ Terminé.\n", 126: "\n✘ Mot de passe refusé ou annulé.\n",
+                         127: "\n✘ Mot de passe refusé ou annulé.\n"}.get(code, f"\n✘ Code de sortie {code}.\n"))
+            if fini:
+                fini(code)
+        en_fond(travail, termine)
+
+    def ajoute(self, l):
+        self.texte.insert(self.texte.get_end_iter(), l)
+        self.tv.scroll_to_iter(self.texte.get_end_iter(), 0, False, 0, 0)
+        return False
+
+
+# Éditeurs de code proposés (un seul, ou aucun) : étape de linlux-logiciels,
+# commande qui montre qu'il est installé, description
+EDITEURS = [
+    ("vscode", "Visual Studio Code", "code", "accessories-text-editor",
+     "L'éditeur de Microsoft : léger, des milliers d'extensions, pour tous les langages."),
+    ("jetbrains", "JetBrains Toolbox", "jetbrains-toolbox", "applications-engineering",
+     "Installe et met à jour les IDE JetBrains : IntelliJ IDEA, PyCharm, CLion, WebStorm…"),
+]
+
+
+def editeur_installe(commande):
+    return a(commande) or os.path.exists("/opt/jetbrains-toolbox/bin/" + commande)
+
+
+def icone_editeur(nom):
+    return nom if Gtk.IconTheme.get_default().has_icon(nom) else "applications-development"
+
+
 class PageMaj(Page):
     titre, icone, cle = "Mises à jour", "software-update-available", "maj"
-    mots = "mise à jour upgrade apt logiciels linlux réinstaller"
+    mots = "mise à jour upgrade apt logiciels linlux réinstaller éditeur code vscode jetbrains"
 
     def construire(self):
         lb = groupe(self.boite)
@@ -1309,46 +1377,32 @@ class PageMaj(Page):
         reinst = bouton("Réinstaller", lambda: self.lancer(["pkexec", "linlux-logiciels", "--force"]))
         lb.add(ligne("Logiciels de Linlux", reinst, "Si une partie de l'installation a échoué"))
         self.boutons = [cherche, installe, reinst]
-        self.attente = Gtk.Spinner()
-        self.boite.pack_start(self.attente, False, False, 0)
-        self.tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
-                               left_margin=10, right_margin=10, top_margin=8, bottom_margin=8)
-        self.tv.get_style_context().add_class("journal")
-        self.texte = self.tv.get_buffer()
-        sc = Gtk.ScrolledWindow(min_content_height=320)
-        sc.add(self.tv)
-        self.boite.pack_start(sc, True, True, 0)
+
+        self.editeurs = groupe(self.boite, "ÉDITEUR DE CODE")
+        self.journal = Journal()
+        self.boite.pack_start(self.journal, True, True, 0)
+
+    def rafraichir(self):
+        vider(self.editeurs)
+        for etape, nom, cmd, icone, desc in EDITEURS:
+            if editeur_installe(cmd):
+                w = label("Installé", "ok")
+            else:
+                w = bouton("Installer", lambda e=etape: self.lancer(
+                    ["pkexec", "linlux-logiciels", "--force", e]))
+                self.boutons.append(w)
+            self.editeurs.add(ligne(nom, w, desc, icone_editeur(icone)))
+        self.editeurs.show_all()
 
     def lancer(self, cmd):
         for b in self.boutons:
             b.set_sensitive(False)
-        self.attente.start()
-        self.texte.set_text("$ " + " ".join(cmd) + "\n")
-        env = dict(os.environ, PATH=chemin_complet(), TERM="dumb")
 
-        def travail():
-            try:
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, text=True, env=env)
-            except OSError as e:
-                GLib.idle_add(self.ajoute, f"{e}\n")
-                return -1
-            for l in p.stdout:
-                GLib.idle_add(self.ajoute, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l))
-            return p.wait()
-        en_fond(travail, self.fini)
-
-    def ajoute(self, l):
-        self.texte.insert(self.texte.get_end_iter(), l)
-        self.tv.scroll_to_iter(self.texte.get_end_iter(), 0, False, 0, 0)
-        return False
-
-    def fini(self, code):
-        self.attente.stop()
-        for b in self.boutons:
-            b.set_sensitive(True)
-        self.ajoute({0: "\n✔ Terminé.\n", 1: "\n✔ Déjà à jour.\n",
-                     126: "\n✘ Mot de passe refusé ou annulé.\n"}.get(code, f"\n✘ Code de sortie {code}.\n"))
+        def fini(_):
+            for b in self.boutons:
+                b.set_sensitive(True)
+            self.rafraichir()
+        self.journal.lancer(cmd, fini)
 
 
 # ------------------------------------------------------------- À propos

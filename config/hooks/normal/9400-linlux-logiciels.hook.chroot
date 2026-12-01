@@ -16,4 +16,12 @@ if ! grep -q 'shellprocess@logiciels' "$S"; then
 fi
 grep -q 'shellprocess@logiciels' "$S" || { echo "settings.conf : étape non ajoutée"; exit 1; }
 
+# Page « Éditeur de code » (VS Code, JetBrains Toolbox ou aucun), juste
+# après la page des utilisateurs
+if ! grep -q 'packagechooser@editeur' "$S"; then
+	sed -i 's/^instances:$/instances:\n- id: editeur\n  module: packagechooser\n  config: packagechooser-editeur.conf/' "$S"
+	sed -i '0,/^\(\s*\)- users$/s//\1- users\n\1- packagechooser@editeur/' "$S"
+fi
+grep -q -- '- packagechooser@editeur' "$S" || { echo "settings.conf : page éditeur non ajoutée"; exit 1; }
+
 systemctl enable linlux-logiciels.service

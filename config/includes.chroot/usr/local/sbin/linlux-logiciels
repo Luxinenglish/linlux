@@ -9,6 +9,11 @@
 #   - ou à la main : sudo linlux-logiciels
 #   - seulement certaines étapes : sudo linlux-logiciels headcoach claude
 #     (noms des fonctions plus bas ; utilisé par les scripts maj/ de linlux-maj)
+#   - éditeur de code, au choix (jamais installé d'office) :
+#     sudo linlux-logiciels vscode   ou   sudo linlux-logiciels jetbrains
+#     Choisi pendant l'installation (page « Éditeur de code » de Calamares,
+#     passée ici par --editeur=vscode|jetbrains|aucun et gardée dans
+#     /var/lib/linlux/editeur), ou plus tard : Paramètres > Mises à jour.
 #
 # Listes de paquets Debian : /usr/share/linlux/logiciels/*.list
 # Journal : /var/log/linlux-logiciels.log
@@ -21,6 +26,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 LISTES=/usr/share/linlux/logiciels
 FAIT=/var/lib/linlux/logiciels-ok
 JOURNAL=/var/log/linlux-logiciels.log
+EDITEUR=/var/lib/linlux/editeur
 TMP="$(mktemp -d /tmp/linlux-logiciels.XXXXXX)"
 ECHECS=""
 
@@ -32,6 +38,11 @@ LIVE_OK=0; SEULEMENT=""
 for a in "$@"; do
 	case "$a" in
 		--installation|--force) LIVE_OK=1 ;;
+		--editeur=*)  # choix fait dans l'installateur
+			case "${a#--editeur=}" in
+				vscode|jetbrains|aucun)
+					mkdir -p "$(dirname "$EDITEUR")" && echo "${a#--editeur=}" > "$EDITEUR" ;;
+			esac ;;
 		-*) echo "Option inconnue : $a"; exit 1 ;;
 		*) SEULEMENT="$SEULEMENT $a " ;;
 	esac
@@ -60,6 +71,16 @@ etape() {  # etape "description" fonction
 	fi
 	echo "----- $1"
 	if "$2"; then echo "OK : $1"; else echo "ÉCHEC : $1"; ECHECS="$ECHECS\n  - $1"; fi
+}
+
+# Éditeur de code : seulement celui qu'on demande par son nom, ou celui
+# choisi pendant l'installation (installation complète)
+etape_choix() {
+	if [ -n "$SEULEMENT" ]; then
+		case "$SEULEMENT" in *" $2 "*) etape "$1" "$2" ;; esac
+	elif [ "$(cat "$EDITEUR" 2>/dev/null)" = "$2" ]; then
+		etape "$1" "$2"
+	fi
 }
 
 apti() { apt-get install -y -o Dpkg::Options::=--force-confold "$@"; }
@@ -114,6 +135,44 @@ spotify() {
 	echo "deb [arch=amd64 signed-by=$t] https://repository.spotify.com stable non-free" \
 		> /etc/apt/sources.list.d/spotify.list &&
 	apt-get update && apti spotify-client
+}
+
+# Visual Studio Code : dépôt officiel de Microsoft (clé vérifiée par son empreinte)
+VSCODE_CLE=BC528686B50D79E339D3721CEB3E94ADBE1229CF
+vscode() {
+	t=/usr/share/keyrings/microsoft.gpg
+	curl -fsSL -o "$TMP/ms.asc" https://packages.microsoft.com/keys/microsoft.asc &&
+	[ "$(gpg --show-keys --with-colons "$TMP/ms.asc" | awk -F: '/^fpr/ { print $10; exit }')" = "$VSCODE_CLE" ] &&
+	gpg --dearmor --yes -o "$t" < "$TMP/ms.asc" || return 1
+	# même fichier que celui écrit par le paquet code (pas de dépôt en double)
+	cat > /etc/apt/sources.list.d/vscode.sources <<SRC
+Types: deb
+URIs: https://packages.microsoft.com/repos/code
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: $t
+SRC
+	echo "code code/add-microsoft-repo boolean false" | debconf-set-selections
+	apt-get update && apti code
+}
+
+# JetBrains Toolbox (installe et met à jour IntelliJ, PyCharm, CLion…) :
+# dernière version, somme SHA-256 vérifiée
+jetbrains() {
+	j="$(curl -fsSL 'https://data.services.jetbrains.com/products/releases?code=TBA&latest=true&type=release')" || return 1
+	u="$(printf '%s' "$j" | jq -r '.TBA[0].downloads.linux.link')"
+	case "$u" in https://download.jetbrains.com/*.tar.gz) ;; *) return 1 ;; esac
+	f="$TMP/$(basename "$u")"
+	curl -fsSL -o "$f" "$u" &&
+	somme="$(curl -fsSL "$u.sha256" | awk '{ print $1 }')" && [ -n "$somme" ] &&
+	echo "$somme  $f" | sha256sum -c - || return 1
+	rm -rf /opt/jetbrains-toolbox && mkdir -p /opt/jetbrains-toolbox &&
+	tar --no-same-owner -xzf "$f" -C /opt/jetbrains-toolbox --strip-components=1 &&
+	ln -sf /opt/jetbrains-toolbox/bin/jetbrains-toolbox /usr/local/bin/jetbrains-toolbox || return 1
+	icone="$(ls /opt/jetbrains-toolbox/bin/*.svg /opt/jetbrains-toolbox/bin/*.png 2>/dev/null | head -n 1)"
+	raccourci jetbrains-toolbox "JetBrains Toolbox" /opt/jetbrains-toolbox/bin/jetbrains-toolbox \
+		"${icone:-applications-development}" "Development;IDE;"
 }
 
 spicetify() {
@@ -273,12 +332,13 @@ wordlists() {
 	if [ ! -s "$w/rockyou.txt" ]; then
 		curl -fsSL -o "$TMP/rockyou.tar.gz" \
 			https://github.com/danielmiessler/SecLists/raw/master/Passwords/Leaked-Databases/rockyou.txt.tar.gz &&
-		tar -xzf "$TMP/rockyou.tar.gz" -C "$TMP" &&
+		tar --no-same-owner -xzf "$TMP/rockyou.tar.gz" -C "$TMP" &&
 		mv "$TMP/rockyou.txt" "$w/rockyou.txt" || return 1
 	fi
 	ln -sfn /usr/share/seclists "$w/seclists"
 	[ -f /usr/share/john/password.lst ] && ln -sfn /usr/share/john/password.lst "$w/john.lst"
 	[ -d /usr/share/hashcat/rules ] && ln -sfn /usr/share/hashcat/rules "$w/regles-hashcat"
+	chown root:root "$w/rockyou.txt"
 	chmod -R a+rX "$w"
 }
 
@@ -374,6 +434,8 @@ etape "Sniffle"                               sniffle
 etape "NetExec, Volatility 3, frida, btlejack, pwntools" pipx_outils
 etape "evil-winrm"                            evil_winrm
 etape "Réglages (zsh, groupes, thème)"        reglages
+etape_choix "Visual Studio Code"              vscode
+etape_choix "JetBrains Toolbox"               jetbrains
 
 apt-get clean
 if [ -z "$ECHECS" ]; then
