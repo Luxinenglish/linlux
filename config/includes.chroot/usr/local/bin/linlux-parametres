@@ -1,0 +1,1645 @@
+#!/usr/bin/env python3
+# linlux-parametres — les Paramètres de Linlux : tous les réglages du PC
+# dans une seule fenêtre (barre latérale + une page par sujet), sans passer
+# par d'autres applis.
+#
+#   linlux-parametres                fenêtre des paramètres (Super + I)
+#   linlux-parametres --page son     … ouverte sur une page (wifi, bluetooth,
+#                                    son, ecrans, clavier, souris, energie,
+#                                    apparence, applis, date, maj, apropos)
+#   linlux-parametres --menu         menu rapide (clic en haut à droite de la barre)
+#   linlux-parametres --appliquer    réapplique les réglages enregistrés
+#                                    (au début de la session, par l'autostart)
+#
+# Les réglages de l'utilisateur sont enregistrés dans
+# ~/.config/linlux/parametres.json ; ceux qui touchent tout le système
+# (fuseau horaire, mises à jour) demandent le mot de passe (polkit).
+
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gio, Gtk, Gdk, Pango  # noqa: E402
+
+CONF_DIR = os.path.expanduser("~/.config/linlux")
+CONF = os.path.join(CONF_DIR, "parametres.json")
+
+CSS = b"""
+window, .fond { background-color: #0d1226; color: #c8d4f0; }
+headerbar { background: #121830; border: none; box-shadow: none; color: #c8d4f0; }
+.cote { background-color: #10162e; border-right: 1px solid #1d2546; }
+.cote row { padding: 10px 14px; border-radius: 10px; margin: 2px 8px; color: #c8d4f0; }
+.cote row:selected { background-color: #2b6ea0; color: #ffffff; }
+.cote row:hover:not(:selected) { background-color: #1a2244; }
+.titre-page { font-size: 22px; font-weight: 800; color: #ffffff; }
+.carte, list.carte { background-color: #161d3a; border-radius: 14px; border: 1px solid #222b50; }
+list.carte row { padding: 12px 16px; border-bottom: 1px solid #1d2546; background: transparent; }
+list.carte row:last-child { border-bottom: none; }
+list.carte row:hover { background-color: #1a2244; }
+.groupe { font-size: 12px; font-weight: 800; color: #5fa8e0; letter-spacing: 1px; }
+.titre-pc { font-size: 20px; font-weight: 800; color: #ffffff; }
+.sous-titre, .petit { color: #8fa0c8; font-size: 12px; }
+.valeur { color: #e6ecff; font-weight: 600; }
+.ok { color: #6fd08c; font-weight: 700; }
+.journal, .journal text { font-family: monospace; font-size: 11px; background: #0a0f20; color: #c8d4f0; }
+levelbar trough { min-height: 6px; border-radius: 3px; background: #222b50; border: none; }
+levelbar block.filled, levelbar block.high { background: #2b6ea0; border-radius: 3px; }
+levelbar block.full { background: #e0a040; }
+scale trough { background: #222b50; min-height: 6px; border-radius: 3px; }
+scale highlight { background: #5fa8e0; border-radius: 3px; }
+switch:checked { background: #2b6ea0; }
+button.suggested-action { background: #2b6ea0; color: #fff; border: none; }
+.menu { background-color: #121830; border-radius: 16px; border: 1px solid #2b3766; }
+.rond { border-radius: 999px; min-width: 42px; min-height: 42px; padding: 0; }
+"""
+
+
+# ------------------------------------------------------------- utilitaires
+
+def chemin_complet():
+    return os.environ.get("PATH", "") + ":/usr/local/sbin:/usr/sbin:/sbin"
+
+
+def a(cmd):
+    return shutil.which(cmd, path=chemin_complet()) is not None
+
+
+def lance(cmd):
+    """Lance une commande sans l'attendre."""
+    try:
+        subprocess.Popen(cmd, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def execute(cmd, delai=10):
+    """Lance une commande et renvoie (réussi, sortie)."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=delai,
+                           stdin=subprocess.DEVNULL)
+        return r.returncode == 0, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+
+
+def sortie(cmd, delai=4):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=delai,
+                              stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def en_fond(travail, fini=None):
+    """travail() dans un fil séparé, puis fini(résultat) dans la fenêtre."""
+    def f():
+        r = travail()
+        if fini:
+            GLib.idle_add(lambda: fini(r) and False)
+    threading.Thread(target=f, daemon=True).start()
+
+
+def lire(chemin):
+    try:
+        with open(chemin) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def taille(octets):
+    for u in ("o", "Ko", "Mo", "Go", "To"):
+        if octets < 1024 or u == "To":
+            return f"{octets:.1f} {u}".replace(".0 ", " ")
+        octets /= 1024
+
+
+def charger_conf():
+    try:
+        with open(CONF) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def enregistrer(cle, valeur):
+    c = charger_conf()
+    c[cle] = valeur
+    os.makedirs(CONF_DIR, exist_ok=True)
+    with open(CONF + ".tmp", "w") as f:
+        json.dump(c, f, indent=1, ensure_ascii=False)
+    os.replace(CONF + ".tmp", CONF)
+
+
+def a_bluetooth():
+    d = "/sys/class/bluetooth"
+    return a("bluetoothctl") and os.path.isdir(d) and bool(os.listdir(d))
+
+
+def a_retroeclairage():
+    d = "/sys/class/backlight"
+    return a("brightnessctl") and os.path.isdir(d) and bool(os.listdir(d))
+
+
+def batteries():
+    d = "/sys/class/power_supply"
+    if not os.path.isdir(d):
+        return []
+    return [f"{d}/{x}" for x in sorted(os.listdir(d)) if lire(f"{d}/{x}/type").strip() == "Battery"]
+
+
+# --------------------------------------------- réglages enregistrés (session)
+
+def appliquer_clavier(c):
+    k = c.get("clavier")
+    if k and a("setxkbmap"):
+        cmd = ["setxkbmap", "-layout", k.get("dispositions") or "fr",
+               "-variant", k.get("variantes", ""), "-option", ""]
+        if "," in k.get("dispositions", ""):
+            cmd += ["-option", "grp:alt_shift_toggle"]
+        execute(cmd)
+    r = c.get("repetition")
+    if r and a("xset"):
+        execute(["xset", "r", "rate", str(int(r["delai"])), str(int(r["vitesse"]))])
+
+
+def peripheriques_pointeur():
+    """[(id, nom, est_pave_tactile)] des souris / pavés tactiles (libinput)."""
+    if not a("xinput"):
+        return []
+    res = []
+    for l in sortie(["xinput", "list", "--short"]).splitlines():
+        m = re.search(r"↳\s*(.+?)\s+id=(\d+)\s+\[slave\s+pointer", l)
+        if not m or "XTEST" in m.group(1):
+            continue
+        props = sortie(["xinput", "list-props", m.group(2)])
+        if "libinput Accel Speed" not in props:
+            continue
+        pave = "libinput Tapping Enabled" in props
+        res.append((m.group(2), m.group(1), pave))
+    return res
+
+
+def appliquer_souris(c):
+    for id_, _, pave in peripheriques_pointeur():
+        r = c.get("pave" if pave else "souris")
+        if not r:
+            continue
+        reglages = [("libinput Accel Speed", f"{r.get('vitesse', 0):.2f}"),
+                    ("libinput Natural Scrolling Enabled", "1" if r.get("naturel") else "0")]
+        if pave:
+            reglages += [("libinput Tapping Enabled", "1" if r.get("tap", True) else "0"),
+                         ("libinput Disable While Typing Enabled", "1" if r.get("frappe", True) else "0")]
+        else:
+            reglages += [("libinput Left Handed Enabled", "1" if r.get("gaucher") else "0")]
+        for p, v in reglages:
+            execute(["xinput", "set-prop", id_, p, v])
+
+
+def appliquer_veille(c):
+    m = c.get("veille_min")
+    if m is None or not a("xset"):
+        return
+    s = int(m) * 60
+    execute(["xset", "s", str(s), str(s)])
+    if s:
+        execute(["xset", "+dpms"])
+        execute(["xset", "dpms", str(s), str(s), str(s)])
+    else:
+        execute(["xset", "-dpms"])
+
+
+def appliquer_texte(c):
+    if c.get("dpi") and a("xrdb"):
+        subprocess.run(["xrdb", "-merge"], input=f"Xft.dpi: {c['dpi']}\n", text=True)
+
+
+def appliquer_tout():
+    c = charger_conf()
+    for f in (appliquer_clavier, appliquer_souris, appliquer_veille, appliquer_texte):
+        try:
+            f(c)
+        except Exception as e:  # un réglage cassé ne bloque pas les autres
+            print("linlux-parametres :", e, file=sys.stderr)
+
+
+# ------------------------------------------------------------- briques d'interface
+
+def label(texte, classe=None, xalign=0, **kw):
+    l = Gtk.Label(label=texte, xalign=xalign, **kw)
+    for c in (classe or "").split():
+        l.get_style_context().add_class(c)
+    return l
+
+
+def ligne(titre, widget=None, sous_titre=None, icone=None):
+    """Une ligne de réglage : [icône] titre (+ explication) …… widget."""
+    row = Gtk.ListBoxRow(activatable=False, selectable=False)
+    h = Gtk.Box(spacing=12)
+    if icone:
+        h.pack_start(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+    v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=2)
+    row.titre = label(titre, "valeur", ellipsize=Pango.EllipsizeMode.END)
+    v.pack_start(row.titre, False, False, 0)
+    row.sous = None
+    if sous_titre is not None:
+        row.sous = label(sous_titre, "petit", ellipsize=Pango.EllipsizeMode.END)
+        v.pack_start(row.sous, False, False, 0)
+    h.pack_start(v, True, True, 0)
+    if widget is not None:
+        widget.set_valign(Gtk.Align.CENTER)
+        h.pack_end(widget, False, False, 0)
+    row.add(h)
+    return row
+
+
+def groupe(boite, titre=None):
+    """Un groupe de lignes (carte arrondie), avec un titre au-dessus."""
+    if titre:
+        boite.pack_start(label(titre, "groupe", margin_top=8), False, False, 0)
+    lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    lb.get_style_context().add_class("carte")
+    boite.pack_start(lb, False, False, 0)
+    return lb
+
+
+def vider(conteneur):
+    for e in conteneur.get_children():
+        conteneur.remove(e)
+
+
+def bouton(texte, action=None, classe=None, icone=None):
+    b = Gtk.Button(label=texte) if texte else Gtk.Button()
+    if icone:
+        b.set_image(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.BUTTON))
+        b.set_always_show_image(True)
+    if classe:
+        b.get_style_context().add_class(classe)
+    if action:
+        b.connect("clicked", lambda _: action())
+    return b
+
+
+def combo(choix, actuel, change):
+    """Liste déroulante : choix = [(valeur, texte)] ; change(valeur)."""
+    c = Gtk.ComboBoxText()
+    for v, t in choix:
+        c.append(str(v), t)
+    if actuel is not None:
+        c.set_active_id(str(actuel))
+    c.connect("changed", lambda w: w.get_active_id() is not None and change(w.get_active_id()))
+    return c
+
+
+def interrupteur(actif, change):
+    s = Gtk.Switch(active=actif)
+    s.connect("notify::active", lambda w, _: change(w.get_active()))
+    return s
+
+
+def curseur(mini, maxi, pas, val, change, largeur=220):
+    s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, mini, maxi, pas)
+    s.set_value(val)
+    s.set_draw_value(False)
+    s.set_size_request(largeur, -1)
+    s.connect("value-changed", lambda w: change(w.get_value()))
+    return s
+
+
+def mot_de_passe(parent, texte):
+    d = Gtk.Dialog(title="Wi-Fi", transient_for=parent, modal=True)
+    d.add_buttons("Annuler", Gtk.ResponseType.CANCEL, "Se connecter", Gtk.ResponseType.OK)
+    d.set_default_response(Gtk.ResponseType.OK)
+    b = d.get_content_area()
+    b.set_spacing(10)
+    b.set_border_width(16)
+    b.pack_start(label(texte, "valeur"), False, False, 0)
+    e = Gtk.Entry(visibility=False, activates_default=True)
+    e.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+    b.pack_start(e, False, False, 0)
+    voir = Gtk.CheckButton(label="Afficher le mot de passe")
+    voir.connect("toggled", lambda w: e.set_visibility(w.get_active()))
+    b.pack_start(voir, False, False, 0)
+    d.show_all()
+    r = d.run()
+    mdp = e.get_text()
+    d.destroy()
+    return mdp if r == Gtk.ResponseType.OK else None
+
+
+def message(parent, texte, detail=""):
+    d = Gtk.MessageDialog(transient_for=parent, modal=True, text=texte,
+                          secondary_text=detail or None, buttons=Gtk.ButtonsType.OK)
+    d.run()
+    d.destroy()
+
+
+class Page(Gtk.ScrolledWindow):
+    """Une page : titre + contenu qui défile. rafraichir() est appelée à
+    chaque fois qu'on l'affiche."""
+    titre = icone = mots = cle = ""
+
+    def __init__(self, fenetre):
+        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.fenetre = fenetre
+        centre = Gtk.Box(halign=Gtk.Align.CENTER)
+        self.add(centre)
+        self.boite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                             margin=28, margin_top=20)
+        self.boite.set_size_request(640, -1)
+        centre.pack_start(self.boite, True, True, 0)
+        self.boite.pack_start(label(self.titre, "titre-page", margin_bottom=6), False, False, 0)
+        self.construire()
+
+    def construire(self):
+        pass
+
+    def rafraichir(self):
+        pass
+
+
+# ------------------------------------------------------------- Réglages rapides
+
+SON = "@DEFAULT_SINK@"
+
+
+class Rapides(Gtk.Grid):
+    """Volume, luminosité, Wi-Fi, Bluetooth, mode avion (menu rapide)."""
+
+    def __init__(self, **kw):
+        super().__init__(column_spacing=14, row_spacing=14, **kw)
+        self.r = 0
+        self.chargement = True
+        self.vol = self.muet = self.lum = self.wifi = self.bt = self.avion = None
+        if a("pactl"):
+            self.vol = curseur(0, 100, 1, 0, lambda v: self.envoie(
+                ["pactl", "set-sink-volume", SON, f"{int(v)}%"]), 150)
+            self.ajoute("audio-volume-high", "Volume", self.vol)
+            self.muet = Gtk.Switch()
+            self.muet.connect("notify::active", lambda s, _: self.envoie(
+                ["pactl", "set-sink-mute", SON, "1" if s.get_active() else "0"]))
+            self.ajoute("audio-volume-muted", "Muet", self.muet)
+        if a_retroeclairage():
+            self.lum = curseur(5, 100, 1, 100, lambda v: self.envoie(
+                ["brightnessctl", "-q", "set", f"{int(v)}%"]), 150)
+            self.ajoute("display-brightness", "Luminosité", self.lum)
+        if a("nmcli"):
+            self.wifi = Gtk.Switch()
+            self.wifi.connect("notify::active", lambda s, _: self.envoie(
+                ["nmcli", "radio", "wifi", "on" if s.get_active() else "off"]))
+            self.ajoute("network-wireless", "Wi-Fi", self.wifi)
+        if a_bluetooth():
+            self.bt = Gtk.Switch()
+            self.bt.connect("notify::active", lambda s, _: self.envoie(
+                ["bluetoothctl", "power", "on" if s.get_active() else "off"]))
+            self.ajoute("bluetooth", "Bluetooth", self.bt)
+        if a("nmcli"):
+            self.avion = Gtk.Switch()
+            self.avion.connect("notify::active", self.mode_avion)
+            self.ajoute("airplane-mode-symbolic", "Mode avion", self.avion)
+        for w in self.widgets():
+            w.set_sensitive(False)
+        en_fond(self.lire_etats, self.montrer)
+
+    def widgets(self):
+        return [w for w in (self.vol, self.muet, self.lum, self.wifi, self.bt, self.avion) if w]
+
+    def ajoute(self, icone, nom, widget):
+        self.attach(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.LARGE_TOOLBAR), 0, self.r, 1, 1)
+        self.attach(label(nom, "valeur"), 1, self.r, 1, 1)
+        widget.set_hexpand(True)
+        widget.set_halign(Gtk.Align.END if isinstance(widget, Gtk.Switch) else Gtk.Align.FILL)
+        self.attach(widget, 2, self.r, 1, 1)
+        self.r += 1
+
+    def envoie(self, cmd):
+        if not self.chargement:
+            lance(cmd)
+
+    def mode_avion(self, s, _):
+        if self.chargement:
+            return
+        on = s.get_active()
+        lance(["nmcli", "radio", "all", "off" if on else "on"])
+        if self.bt:
+            lance(["bluetoothctl", "power", "off" if on else "on"])
+        self.chargement = True
+        if self.wifi:
+            self.wifi.set_active(not on)
+        if self.bt:
+            self.bt.set_active(not on)
+        self.chargement = False
+
+    def lire_etats(self):
+        e = {}
+        if self.vol:
+            m = re.search(r"(\d+)%", sortie(["pactl", "get-sink-volume", SON]))
+            e["vol"] = int(m.group(1)) if m else 0
+            e["muet"] = "yes" in sortie(["pactl", "get-sink-mute", SON])
+        if self.lum:
+            m = sortie(["brightnessctl", "-m"]).split(",")
+            if len(m) >= 4:
+                e["lum"] = float(m[3].rstrip("%") or 100)
+        if self.wifi:
+            e["wifi"] = sortie(["nmcli", "radio", "wifi"]) == "enabled"
+            e["avion"] = not e["wifi"]
+        if self.bt:
+            e["bt"] = "Powered: yes" in sortie(["bluetoothctl", "show"], 3)
+        return e
+
+    def montrer(self, e):
+        self.chargement = True
+        if self.vol:
+            self.vol.set_value(e.get("vol", 0))
+            self.muet.set_active(e.get("muet", False))
+        if self.lum:
+            self.lum.set_value(e.get("lum", 100))
+        if self.wifi:
+            self.wifi.set_active(e.get("wifi", False))
+        if self.bt:
+            self.bt.set_active(e.get("bt", False))
+        if self.avion:
+            self.avion.set_active(e.get("avion", False))
+        for w in self.widgets():
+            w.set_sensitive(True)
+        self.chargement = False
+
+
+# ------------------------------------------------------------- Wi-Fi et réseau
+
+def nmcli_champs(l):
+    """Découpe une ligne de « nmcli -t » (les « : » des valeurs sont échappés)."""
+    return [c.replace("\\:", ":").replace("\\\\", "\\") for c in re.split(r"(?<!\\):", l)]
+
+
+class PageWifi(Page):
+    titre, icone, cle = "Wi-Fi et réseau", "network-wireless", "wifi"
+    mots = "wifi internet ethernet câble réseau connexion mot de passe"
+
+    def construire(self):
+        haut = groupe(self.boite)
+        self.inter = Gtk.Switch()
+        self.inter.connect("notify::active", self.basculer)
+        self.l_inter = ligne("Wi-Fi", self.inter, "", "network-wireless")
+        haut.add(self.l_inter)
+        tete = Gtk.Box()
+        tete.pack_start(label("RÉSEAUX DISPONIBLES", "groupe", margin_top=8), True, True, 0)
+        self.attente = Gtk.Spinner()
+        tete.pack_end(bouton(None, lambda: self.rafraichir(True), icone="view-refresh"), False, False, 0)
+        tete.pack_end(self.attente, False, False, 6)
+        self.boite.pack_start(tete, False, False, 0)
+        self.reseaux = groupe(self.boite)
+        self.filaire = groupe(self.boite, "RÉSEAU FILAIRE")
+        self.charge = False
+
+    def basculer(self, s, _):
+        if not self.charge:
+            on = s.get_active()
+            en_fond(lambda: execute(["nmcli", "radio", "wifi", "on" if on else "off"]),
+                    lambda _: GLib.timeout_add(1500, lambda: self.rafraichir() and False))
+
+    def rafraichir(self, scan=False):
+        self.attente.start()
+
+        def lire():
+            d = {"radio": sortie(["nmcli", "radio", "wifi"]) == "enabled",
+                 "wifi": [], "fil": [], "cartes": []}
+            for l in sortie(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev"]).splitlines():
+                c = nmcli_champs(l)
+                if len(c) >= 4 and c[1] == "wifi":
+                    d["cartes"].append(c)
+                elif len(c) >= 4 and c[1] == "ethernet":
+                    d["fil"].append(c)
+            if d["cartes"] and d["radio"]:
+                vus = set()
+                for l in sortie(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi",
+                                 "list", "--rescan", "yes" if scan else "auto"], 25).splitlines():
+                    c = nmcli_champs(l)
+                    if len(c) < 4 or not c[1] or c[1] in vus:
+                        continue
+                    vus.add(c[1])
+                    d["wifi"].append({"actif": c[0] == "*", "ssid": c[1],
+                                      "signal": int(c[2] or 0), "secu": c[3] not in ("", "--")})
+                d["wifi"].sort(key=lambda r: (not r["actif"], -r["signal"]))
+            d["connus"] = {nmcli_champs(l)[0] for l in sortie(
+                ["nmcli", "-t", "-f", "NAME,TYPE", "con", "show"]).splitlines()
+                if l.endswith(":802-11-wireless")}
+            return d
+        en_fond(lire, self.montrer)
+
+    def montrer(self, d):
+        self.attente.stop()
+        self.charge = True
+        self.inter.set_active(d["radio"])
+        self.charge = False
+        self.inter.set_sensitive(bool(d["cartes"]))
+        self.l_inter.sous.set_text("Aucune carte Wi-Fi détectée" if not d["cartes"] else
+                                   "Activé" if d["radio"] else "Désactivé")
+        vider(self.reseaux)
+        if not d["cartes"] or not d["radio"]:
+            self.reseaux.add(ligne("Aucun réseau", None, "Pas de carte Wi-Fi sur ce PC"
+                                   if not d["cartes"] else "Le Wi-Fi est désactivé"))
+        elif not d["wifi"]:
+            self.reseaux.add(ligne("Aucun réseau trouvé", None, "Clique sur ⟳ pour chercher à nouveau"))
+        for r in d["wifi"]:
+            niv = "excellent" if r["signal"] > 75 else "good" if r["signal"] > 50 else \
+                "ok" if r["signal"] > 25 else "weak"
+            if r["actif"]:
+                w = bouton("Déconnecter", lambda s=r["ssid"]: self.action(["nmcli", "con", "down", "id", s]))
+            else:
+                w = bouton("Se connecter", lambda r=r, k=r["ssid"] in d["connus"]: self.connecter(r, k),
+                           "suggested-action")
+            sous = ("Connecté · " if r["actif"] else "") + \
+                ("Sécurisé" if r["secu"] else "Ouvert") + f" · signal {r['signal']} %"
+            l = ligne(r["ssid"], w, sous, f"network-wireless-signal-{niv}")
+            if r["actif"]:
+                l.sous.get_style_context().add_class("ok")
+            self.reseaux.add(l)
+        vider(self.filaire)
+        for c in d["fil"]:
+            etat = {"connected": "Connecté", "disconnected": "Déconnecté",
+                    "unavailable": "Câble débranché"}.get(c[2], c[2])
+            if c[2] == "connected":
+                w = bouton("Déconnecter", lambda dev=c[0]: self.action(["nmcli", "dev", "disconnect", dev]))
+            else:
+                w = bouton("Connecter", lambda dev=c[0]: self.action(["nmcli", "dev", "connect", dev]))
+                w.set_sensitive(c[2] != "unavailable")
+            l = ligne(c[3] if c[3] not in ("", "--") else c[0], w, f"{etat} · {c[0]}", "network-wired")
+            if c[2] == "connected":
+                l.sous.get_style_context().add_class("ok")
+            self.filaire.add(l)
+        if not d["fil"]:
+            self.filaire.add(ligne("Aucune carte réseau filaire", None, None, "network-wired"))
+        self.show_all()
+
+    def action(self, cmd):
+        self.attente.start()
+        en_fond(lambda: execute(cmd, 40), self.apres)
+
+    def apres(self, r):
+        if not r[0]:
+            message(self.fenetre, "Échec", r[1])
+        self.rafraichir()
+
+    def connecter(self, r, connu):
+        if connu:
+            return self.action(["nmcli", "con", "up", "id", r["ssid"]])
+        cmd = ["nmcli", "dev", "wifi", "connect", r["ssid"]]
+        if r["secu"]:
+            mdp = mot_de_passe(self.fenetre, f"Mot de passe du réseau « {r['ssid']} »")
+            if mdp is None:
+                return
+            cmd += ["password", mdp]
+        self.action(cmd)
+
+
+# ------------------------------------------------------------- Bluetooth
+
+class PageBluetooth(Page):
+    titre, icone, cle = "Bluetooth", "bluetooth", "bluetooth"
+    mots = "casque écouteurs souris clavier enceinte appairer"
+
+    def construire(self):
+        haut = groupe(self.boite)
+        self.inter = Gtk.Switch()
+        self.inter.connect("notify::active", self.basculer)
+        self.l_inter = ligne("Bluetooth", self.inter, "", "bluetooth")
+        haut.add(self.l_inter)
+        tete = Gtk.Box()
+        tete.pack_start(label("APPAREILS", "groupe", margin_top=8), True, True, 0)
+        self.attente = Gtk.Spinner()
+        self.b_cherche = bouton("Rechercher des appareils", self.chercher, icone="system-search")
+        tete.pack_end(self.b_cherche, False, False, 0)
+        tete.pack_end(self.attente, False, False, 6)
+        self.boite.pack_start(tete, False, False, 0)
+        self.liste = groupe(self.boite)
+        self.charge = False
+
+    @staticmethod
+    def bt(*args, delai=8):
+        return execute(["bluetoothctl", *args], delai)
+
+    def basculer(self, s, _):
+        if not self.charge:
+            on = s.get_active()
+            en_fond(lambda: self.bt("power", "on" if on else "off"), lambda _: self.rafraichir())
+
+    def rafraichir(self):
+        if not a_bluetooth():
+            self.inter.set_sensitive(False)
+            self.b_cherche.set_sensitive(False)
+            self.l_inter.sous.set_text("Aucun adaptateur Bluetooth détecté")
+            vider(self.liste)
+            self.liste.add(ligne("Pas de Bluetooth sur ce PC", None, None))
+            self.show_all()
+            return
+        self.attente.start()
+
+        def lire():
+            d = {"on": "Powered: yes" in self.bt("show", delai=3)[1], "app": []}
+            for l in self.bt("devices", delai=4)[1].splitlines():
+                m = re.match(r"Device ([0-9A-F:]{17}) (.+)", l)
+                if not m:
+                    continue
+                info = self.bt("info", m.group(1), delai=3)[1]
+                ic = re.search(r"Icon: (\S+)", info)
+                d["app"].append({"mac": m.group(1), "nom": m.group(2),
+                                 "appaire": "Paired: yes" in info,
+                                 "connecte": "Connected: yes" in info,
+                                 "icone": ic.group(1) if ic else "bluetooth"})
+            d["app"].sort(key=lambda x: (not x["connecte"], not x["appaire"], x["nom"]))
+            return d
+        en_fond(lire, self.montrer)
+
+    def montrer(self, d):
+        self.attente.stop()
+        self.charge = True
+        self.inter.set_active(d["on"])
+        self.charge = False
+        self.l_inter.sous.set_text("Activé" if d["on"] else "Désactivé")
+        self.b_cherche.set_sensitive(d["on"])
+        vider(self.liste)
+        if not d["app"]:
+            self.liste.add(ligne("Aucun appareil", None, "Clique sur « Rechercher des appareils »"))
+        for x in d["app"]:
+            bs = Gtk.Box(spacing=6)
+            if x["connecte"]:
+                bs.pack_start(bouton("Déconnecter", lambda m=x["mac"]: self.action("disconnect", m)), False, False, 0)
+            elif x["appaire"]:
+                bs.pack_start(bouton("Connecter", lambda m=x["mac"]: self.action("connect", m),
+                                     "suggested-action"), False, False, 0)
+            else:
+                bs.pack_start(bouton("Appairer", lambda m=x["mac"]: self.appairer(m),
+                                     "suggested-action"), False, False, 0)
+            if x["appaire"]:
+                b = bouton(None, lambda m=x["mac"]: self.action("remove", m), icone="user-trash")
+                b.set_tooltip_text("Oublier cet appareil")
+                bs.pack_start(b, False, False, 0)
+            etat = "Connecté" if x["connecte"] else "Appairé" if x["appaire"] else "Non appairé"
+            l = ligne(x["nom"], bs, etat, x["icone"])
+            if x["connecte"]:
+                l.sous.get_style_context().add_class("ok")
+            self.liste.add(l)
+        self.show_all()
+
+    def action(self, verbe, mac):
+        self.attente.start()
+        en_fond(lambda: self.bt(verbe, mac, delai=20), self.apres)
+
+    def appairer(self, mac):
+        self.attente.start()
+
+        def faire():
+            r = self.bt("pair", mac, delai=30)
+            if r[0]:
+                self.bt("trust", mac)
+                r = self.bt("connect", mac, delai=20)
+            return r
+        en_fond(faire, self.apres)
+
+    def apres(self, r):
+        if not r[0]:
+            message(self.fenetre, "Bluetooth : échec", r[1][-400:])
+        self.rafraichir()
+
+    def chercher(self):
+        self.attente.start()
+        self.b_cherche.set_sensitive(False)
+        en_fond(lambda: self.bt("--timeout", "10", "scan", "on", delai=15), lambda _: self.rafraichir())
+
+
+# ------------------------------------------------------------- Son
+
+class PageSon(Page):
+    titre, icone, cle = "Son", "audio-volume-high", "son"
+    mots = "volume micro haut-parleur casque audio sortie entrée"
+
+    def construire(self):
+        self.sortie = groupe(self.boite, "SORTIE")
+        self.entree = groupe(self.boite, "ENTRÉE (MICRO)")
+        self.charge = False
+
+    def rafraichir(self):
+        def lire():
+            def liste(genre):
+                try:
+                    l = json.loads(sortie(["pactl", "-f", "json", "list", genre]) or "[]")
+                except ValueError:
+                    l = []
+                return [x for x in l if not x.get("name", "").endswith(".monitor")]
+            return {"sink": liste("sinks"), "source": liste("sources"),
+                    "def_sink": sortie(["pactl", "get-default-sink"]),
+                    "def_source": sortie(["pactl", "get-default-source"])}
+        en_fond(lire, self.montrer)
+
+    @staticmethod
+    def nom(x):
+        p = x.get("properties", {})
+        for k in ("device.description", "node.description", "node.nick", "device.product.name"):
+            if p.get(k) and p[k] != "(null)":
+                return p[k]
+        d = x.get("description")
+        return d if d and d != "(null)" else x.get("name", "?")
+
+    @staticmethod
+    def volume(x):
+        pc = [int(str(c.get("value_percent", "0")).rstrip("%") or 0)
+              for c in x.get("volume", {}).values()]
+        return max(pc) if pc else 0
+
+    def montrer(self, d):
+        self.charge = True
+        for lb, genre in ((self.sortie, "sink"), (self.entree, "source")):
+            liste, defaut = d[genre], d["def_" + genre]
+            vider(lb)
+            if not liste:
+                lb.add(ligne("Aucun périphérique", None, None))
+                continue
+            lb.add(ligne("Périphérique", combo([(x["name"], self.nom(x)) for x in liste], defaut,
+                                               lambda n, g=genre: self.defaut(g, n)),
+                         None, "audio-speakers" if genre == "sink" else "audio-input-microphone"))
+            courant = next((x for x in liste if x["name"] == defaut), liste[0])
+            cible = f"@DEFAULT_{genre.upper()}@"
+            lb.add(ligne("Volume", curseur(0, 100, 1, self.volume(courant),
+                                           lambda v, g=genre, c=cible: self.charge or lance(
+                                               ["pactl", f"set-{g}-volume", c, f"{int(v)}%"]))))
+            lb.add(ligne("Couper le son" if genre == "sink" else "Couper le micro",
+                         interrupteur(courant.get("mute", False), lambda on, g=genre, c=cible: self.charge or lance(
+                             ["pactl", f"set-{g}-mute", c, "1" if on else "0"]))))
+        self.show_all()
+        self.charge = False
+
+    def defaut(self, genre, nom):
+        if not self.charge:
+            en_fond(lambda: execute(["pactl", f"set-default-{genre}", nom]), lambda _: self.rafraichir())
+
+
+# ------------------------------------------------------------- Écrans
+
+def xrandr_ecrans():
+    """Écrans branchés : [{nom, actif, mode, frequence, rotation, principal, x, modes}]"""
+    res, cur = [], None
+    for l in sortie(["xrandr", "--query"]).splitlines():
+        m = re.match(r"^(\S+) (connected|disconnected)( primary)?\s*(\d+x\d+\+(-?\d+)\+(-?\d+))?"
+                     r"\s*(left|right|inverted)?", l)
+        if m:
+            cur = {"nom": m.group(1), "branche": m.group(2) == "connected",
+                   "principal": bool(m.group(3)), "actif": bool(m.group(4)),
+                   "x": int(m.group(5) or 0), "rotation": m.group(7) or "normal",
+                   "mode": None, "frequence": None, "modes": []}
+            res.append(cur)
+        elif cur and re.match(r"^\s+\d+x\d+", l):
+            p = l.split()
+            freqs = []
+            for f in p[1:]:
+                v = re.match(r"([\d.]+)", f)
+                if v:
+                    freqs.append(v.group(1))
+                    if "*" in f:
+                        cur["mode"], cur["frequence"] = p[0], v.group(1)
+            if p[0] not in [x[0] for x in cur["modes"]]:
+                cur["modes"].append((p[0], freqs, "+" in l))
+    return [e for e in res if e["branche"]]
+
+
+class PageEcrans(Page):
+    titre, icone, cle = "Écrans", "video-display", "ecrans"
+    mots = "résolution moniteur affichage disposition rotation fréquence miroir"
+    ROT = [("normal", "Normale"), ("left", "Tournée à gauche"),
+           ("right", "Tournée à droite"), ("inverted", "À l'envers")]
+
+    def construire(self):
+        self.ecrans = []
+        self.cartes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.boite.pack_start(self.cartes, False, False, 0)
+        self.g_miroir = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.boite.pack_start(self.g_miroir, False, False, 0)
+        self.miroir = Gtk.Switch()
+        groupe(self.g_miroir, "PLUSIEURS ÉCRANS").add(ligne(
+            "Même image sur tous les écrans (miroir)", self.miroir,
+            "Sinon, les écrans sont côte à côte, de gauche à droite"))
+        b = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=8)
+        b.pack_start(bouton("Détecter les écrans", self.detecter, icone="view-refresh"), False, False, 0)
+        b.pack_start(bouton("Appliquer", self.appliquer, "suggested-action"), False, False, 0)
+        self.boite.pack_start(b, False, False, 0)
+        self.boite.pack_start(label("Le réglage est gardé pour cette combinaison d'écrans, "
+                                    "et réappliqué quand on la rebranche.", "petit", wrap=True),
+                              False, False, 0)
+
+    def rafraichir(self):
+        en_fond(xrandr_ecrans, self.montrer)
+
+    def montrer(self, ecrans):
+        self.ecrans = ecrans
+        vider(self.cartes)
+        self.reglages = []
+        actifs = [e for e in ecrans if e["actif"]]
+        self.miroir.set_active(len(actifs) > 1 and len({e["x"] for e in actifs}) == 1)
+        for e in sorted(ecrans, key=lambda e: (not e["actif"], e["x"])):
+            lb = groupe(self.cartes, e["nom"].upper())
+            r = {"nom": e["nom"], "actif": Gtk.Switch(active=e["actif"])}
+            lb.add(ligne("Allumé", r["actif"], None, "video-display"))
+            modes = [(m, m.replace("x", " × ") + ("  (recommandée)" if pref else ""))
+                     for m, _, pref in e["modes"]]
+            r["mode"] = combo(modes, e["mode"] or (modes[0][0] if modes else None), lambda _: None)
+            lb.add(ligne("Résolution", r["mode"]))
+            r["freq"] = Gtk.ComboBoxText()
+
+            def maj_freq(_=None, r=r, e=e):
+                r["freq"].remove_all()
+                for m, f, _p in e["modes"]:
+                    if m == r["mode"].get_active_id():
+                        for x in f:
+                            r["freq"].append(x, f"{float(x):.0f} Hz")
+                if not r["freq"].set_active_id(e["frequence"] or ""):
+                    r["freq"].set_active(0)
+            r["mode"].connect("changed", maj_freq)
+            maj_freq()
+            lb.add(ligne("Fréquence", r["freq"]))
+            r["rot"] = combo(self.ROT, e["rotation"], lambda _: None)
+            lb.add(ligne("Orientation", r["rot"]))
+            r["principal"] = Gtk.RadioButton.new_from_widget(
+                self.reglages[0]["principal"] if self.reglages else None)
+            r["principal"].set_active(e["principal"] or len(ecrans) == 1)
+            if len(ecrans) > 1:
+                lb.add(ligne("Écran principal", r["principal"], "Celui des nouvelles fenêtres"))
+            self.reglages.append(r)
+        self.cartes.show_all()
+        self.g_miroir.set_visible(len(ecrans) > 1)
+
+    def commande(self):
+        args, prec, premier = [], None, None
+        for r in self.reglages:
+            if not r["actif"].get_active():
+                args += ["--output", r["nom"], "--off"]
+                continue
+            args += ["--output", r["nom"], "--mode", r["mode"].get_active_id() or "",
+                     "--rate", r["freq"].get_active_id() or "", "--rotate", r["rot"].get_active_id()]
+            if r["principal"].get_active():
+                args.append("--primary")
+            if premier is None:
+                args += ["--pos", "0x0"]
+                premier = r["nom"]
+            elif self.miroir.get_active():
+                args += ["--same-as", premier]
+            else:
+                args += ["--right-of", prec]
+            prec = r["nom"]
+        return [x for x in args if x != ""] if premier else None
+
+    def commande_actuelle(self):
+        args = []
+        for e in self.ecrans:
+            if e["actif"]:
+                args += ["--output", e["nom"], "--mode", e["mode"] or "", "--rate", e["frequence"] or "",
+                         "--rotate", e["rotation"], "--pos", f"{e['x']}x0"]
+                if e["principal"]:
+                    args.append("--primary")
+            else:
+                args += ["--output", e["nom"], "--off"]
+        return [x for x in args if x != ""]
+
+    def appliquer(self):
+        cmd = self.commande()
+        if not cmd:
+            return message(self.fenetre, "Il faut garder au moins un écran allumé.")
+        avant = self.commande_actuelle()
+        ok, s = execute(["xrandr", *cmd])
+        if not ok:
+            return message(self.fenetre, "Impossible d'appliquer ce réglage", s)
+        if self.confirmer():
+            sig = sortie(["linlux-ecrans", "--signature"])
+            if sig:
+                d = os.path.join(CONF_DIR, "ecrans")
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, sig), "w") as f:
+                    f.write("\n".join(cmd) + "\n")
+        elif avant:
+            execute(["xrandr", *avant])
+        self.rafraichir()
+
+    def confirmer(self):
+        """Comme sur GNOME : sans réponse en 15 s, on revient en arrière."""
+        d = Gtk.MessageDialog(transient_for=self.fenetre, modal=True, text="Garder ce réglage d'écran ?")
+        d.add_buttons("Revenir en arrière", Gtk.ResponseType.CANCEL, "Garder", Gtk.ResponseType.OK)
+        reste = [16]
+
+        def tic():
+            reste[0] -= 1
+            d.format_secondary_text(f"Retour au réglage précédent dans {reste[0]} s.")
+            if reste[0] <= 0:
+                d.response(Gtk.ResponseType.CANCEL)
+                return False
+            return True
+        tic()
+        src = GLib.timeout_add(1000, tic)
+        r = d.run()
+        if reste[0] > 0:
+            GLib.source_remove(src)
+        d.destroy()
+        return r == Gtk.ResponseType.OK
+
+    def detecter(self):
+        """Oublie le réglage gardé pour ces écrans et revient au réglage automatique."""
+        sig = sortie(["linlux-ecrans", "--signature"])
+        if sig:
+            try:
+                os.remove(os.path.join(CONF_DIR, "ecrans", sig))
+            except OSError:
+                pass
+        execute(["linlux-ecrans", "--force"])
+        self.rafraichir()
+
+
+# ------------------------------------------------------------- Clavier
+
+DISPOSITIONS = [
+    ("fr:", "Français (AZERTY)"), ("fr:oss", "Français (variante complète)"),
+    ("fr:bepo", "Français (BÉPO)"), ("fr:mac", "Français (Mac)"),
+    ("be:", "Belge"), ("ch:fr", "Suisse romand"), ("ca:fr", "Canadien français"),
+    ("us:", "Anglais (US, QWERTY)"), ("us:intl", "Anglais (US international)"),
+    ("gb:", "Anglais (Royaume-Uni)"), ("de:", "Allemand (QWERTZ)"),
+    ("es:", "Espagnol"), ("it:", "Italien"), ("pt:", "Portugais"),
+    ("kr:", "Coréen"), ("ru:", "Russe"), ("ara:", "Arabe"),
+]
+
+RACCOURCIS = [
+    ("Super + Entrée", "Terminal"), ("Super, Super", "Rechercher une appli"),
+    ("Super + D", "Lanceur d'applis"), ("Super + I", "Paramètres"),
+    ("Super + Q", "Fermer la fenêtre"), ("Super + J / K", "Fenêtre suivante / précédente"),
+    ("Super + ← → ↑ ↓", "Remettre une fenêtre flottante / la déplacer"),
+    ("Super + Espace", "Fenêtre flottante / en mosaïque"), ("Super + F", "Plein écran"),
+    ("Super + T", "Changer de disposition"), ("Super + 1…9", "Aller au bureau 1…9"),
+    ("Super + Maj + 1…9", "Envoyer la fenêtre au bureau 1…9"),
+    ("Super + O", "Écran suivant"), ("Impr. écran", "Capture d'écran"),
+    ("Super + Maj + E", "Quitter la session"),
+]
+
+
+class PageClavier(Page):
+    titre, icone, cle = "Clavier", "input-keyboard", "clavier"
+    mots = "azerty qwerty bépo disposition langue répétition raccourcis touches"
+
+    def construire(self):
+        q = sortie(["setxkbmap", "-query"])
+        lay = re.search(r"layout:\s*(\S+)", q)
+        var = re.search(r"variant:\s*(\S*)", q)
+        lay = (lay.group(1) if lay else "fr").split(",")
+        var = ((var.group(1) if var else "") or "").split(",")
+        var += [""] * (len(lay) - len(var))
+        actuels = [f"{l}:{v}" for l, v in zip(lay, var)]
+        noms = dict(DISPOSITIONS)
+        choix = DISPOSITIONS + [(x, x) for x in actuels if x not in noms]
+
+        lb = groupe(self.boite, "DISPOSITION")
+        self.d1 = combo(choix, actuels[0], lambda _: self.appliquer())
+        lb.add(ligne("Disposition du clavier", self.d1, None, "input-keyboard"))
+        self.d2 = combo([("", "Aucune")] + choix, actuels[1] if len(actuels) > 1 else "",
+                        lambda _: self.appliquer())
+        lb.add(ligne("Deuxième disposition", self.d2, "Passer de l'une à l'autre : Alt + Maj"))
+        essai = Gtk.Entry(placeholder_text="Tape ici pour essayer…")
+        essai.set_size_request(260, -1)
+        lb.add(ligne("Essai", essai))
+
+        r = charger_conf().get("repetition", {})
+        m = re.search(r"auto repeat delay:\s*(\d+)\s+repeat rate:\s*(\d+)", sortie(["xset", "q"]))
+        lb = groupe(self.boite, "RÉPÉTITION DES TOUCHES")
+        self.delai = curseur(150, 1000, 10, r.get("delai", int(m.group(1)) if m else 600),
+                             lambda _: self.repetition())
+        lb.add(ligne("Délai avant répétition", self.delai, "Court ← → long"))
+        self.vitesse = curseur(10, 80, 1, r.get("vitesse", int(m.group(2)) if m else 25),
+                               lambda _: self.repetition())
+        lb.add(ligne("Vitesse de répétition", self.vitesse, "Lente ← → rapide"))
+
+        lb = groupe(self.boite, "RACCOURCIS DE LINLUX")
+        for t, d in RACCOURCIS:
+            lb.add(ligne(d, label(t, "petit")))
+
+    def appliquer(self):
+        ids = [i for i in (self.d1.get_active_id(), self.d2.get_active_id()) if i]
+        enregistrer("clavier", {"dispositions": ",".join(i.split(":")[0] for i in ids),
+                                "variantes": ",".join(i.split(":")[1] for i in ids)})
+        appliquer_clavier({"clavier": charger_conf()["clavier"]})
+
+    def repetition(self):
+        r = {"delai": int(self.delai.get_value()), "vitesse": int(self.vitesse.get_value())}
+        enregistrer("repetition", r)
+        appliquer_clavier({"repetition": r})
+
+
+# ------------------------------------------------------------- Souris et pavé tactile
+
+class PageSouris(Page):
+    titre, icone, cle = "Souris et pavé tactile", "input-mouse", "souris"
+    mots = "touchpad vitesse curseur défilement naturel tap clic gaucher"
+
+    def construire(self):
+        self.contenu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.boite.pack_start(self.contenu, False, False, 0)
+
+    def rafraichir(self):
+        vider(self.contenu)
+        if not a("xinput"):
+            groupe(self.contenu).add(ligne(
+                "Réglages indisponibles", None,
+                "Il manque le paquet xinput (installé à la prochaine mise à jour de Linlux)"))
+            self.contenu.show_all()
+            return
+        per = peripheriques_pointeur()
+        c = charger_conf()
+        for pave, titre in ((False, "SOURIS"), (True, "PAVÉ TACTILE")):
+            noms = [n for _, n, p in per if p == pave]
+            if not noms:
+                continue
+            cle = "pave" if pave else "souris"
+            r = c.get(cle, {})
+            lb = groupe(self.contenu, titre)
+            lb.add(ligne(", ".join(noms), None, None, "input-touchpad" if pave else "input-mouse"))
+
+            def change(k, v, cle=cle):
+                d = charger_conf().get(cle, {})
+                d[k] = v
+                enregistrer(cle, d)
+                appliquer_souris({cle: d})
+            lb.add(ligne("Vitesse du pointeur", curseur(
+                -1, 1, 0.05, r.get("vitesse", 0), lambda v, ch=change: ch("vitesse", v))))
+            lb.add(ligne("Défilement naturel", interrupteur(
+                r.get("naturel", False), lambda on, ch=change: ch("naturel", on)),
+                "Le contenu suit le doigt, comme sur un téléphone"))
+            if pave:
+                lb.add(ligne("Toucher pour cliquer", interrupteur(
+                    r.get("tap", True), lambda on, ch=change: ch("tap", on))))
+                lb.add(ligne("Désactiver pendant la frappe", interrupteur(
+                    r.get("frappe", True), lambda on, ch=change: ch("frappe", on))))
+            else:
+                lb.add(ligne("Souris pour gaucher", interrupteur(
+                    r.get("gaucher", False), lambda on, ch=change: ch("gaucher", on)),
+                    "Inverse les boutons gauche et droit"))
+        if not per:
+            groupe(self.contenu).add(ligne("Aucune souris ni pavé tactile réglable", None, None))
+        self.contenu.show_all()
+
+
+# ------------------------------------------------------------- Énergie
+
+class PageEnergie(Page):
+    titre, icone, cle = "Énergie", "battery", "energie"
+    mots = "batterie veille écran éteindre alimentation suspendre"
+
+    def construire(self):
+        self.bat = groupe(self.boite, "BATTERIE")
+        m = charger_conf().get("veille_min")
+        if m is None:
+            t = re.search(r"timeout:\s*(\d+)", sortie(["xset", "q"]))
+            m = int(t.group(1)) // 60 if t else 10
+        groupe(self.boite, "ÉCRAN").add(ligne("Éteindre l'écran après", combo(
+            [(1, "1 minute"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"),
+             (15, "15 minutes"), (30, "30 minutes"), (60, "1 heure"), (0, "Jamais")], m,
+            self.veille), "Sans toucher au clavier ni à la souris", "video-display"))
+        groupe(self.boite, "MAINTENANT").add(ligne(
+            "Mettre le PC en veille", bouton("Mettre en veille", lambda: lance(["systemctl", "suspend"]),
+                                             icone="weather-clear-night"), None, "system-suspend"))
+
+    def veille(self, v):
+        enregistrer("veille_min", int(v))
+        appliquer_veille({"veille_min": int(v)})
+
+    def rafraichir(self):
+        vider(self.bat)
+        if not batteries():
+            self.bat.add(ligne("Pas de batterie", None, "PC branché sur secteur", "ac-adapter"))
+        for p in batteries():
+            cap = int(lire(p + "/capacity").strip() or 0)
+            etat = {"Charging": "En charge", "Discharging": "Sur batterie", "Full": "Pleine",
+                    "Not charging": "Branchée"}.get(lire(p + "/status").strip(), "")
+            niv = Gtk.LevelBar(min_value=0, max_value=100)
+            niv.set_value(cap)
+            niv.set_size_request(200, -1)
+            self.bat.add(ligne(f"{cap} %", niv, etat, "battery"))
+            plein = lire(p + "/energy_full").strip() or lire(p + "/charge_full").strip()
+            neuf = lire(p + "/energy_full_design").strip() or lire(p + "/charge_full_design").strip()
+            if plein and neuf and int(neuf):
+                self.bat.add(ligne("Santé de la batterie", label(f"{100 * int(plein) // int(neuf)} %", "valeur"),
+                                   "Capacité restante par rapport à une batterie neuve"))
+        self.bat.show_all()
+
+
+# ------------------------------------------------------------- Apparence
+
+class PageApparence(Page):
+    titre, icone, cle = "Apparence", "preferences-desktop-theme", "apparence"
+    mots = "thème sombre clair fond d'écran police texte taille"
+
+    def construire(self):
+        lb = groupe(self.boite, "STYLE")
+        sombre = self.lire_ini().get("gtk-application-prefer-dark-theme", "1") in ("1", "true")
+        lb.add(ligne("Thème sombre", interrupteur(sombre, self.theme),
+                     "Pour les applis ouvertes après le changement", "weather-clear-night"))
+        try:
+            dpi = charger_conf().get("dpi") or int(float(sortie(["xrdb", "-get", "Xft.dpi"]) or 96))
+        except ValueError:
+            dpi = 96
+        lb.add(ligne("Taille du texte", combo(
+            [(96, "Normale"), (110, "Un peu plus grande"), (120, "Grande"),
+             (144, "Très grande"), (192, "Double (écran 4K)")], dpi, self.texte),
+            "Pour les applis ouvertes après le changement", "preferences-desktop-font"))
+        lb = groupe(self.boite, "FOND D'ÉCRAN")
+        choisir = Gtk.FileChooserButton(title="Choisir un fond d'écran", action=Gtk.FileChooserAction.OPEN)
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        f.add_mime_type("image/*")
+        choisir.add_filter(f)
+        perso = os.path.join(CONF_DIR, "fond")
+        if os.path.exists(perso):
+            choisir.set_filename(os.path.realpath(perso))
+        choisir.connect("file-set", lambda w: self.fond(w.get_filename()))
+        lb.add(ligne("Image", choisir, None, "preferences-desktop-wallpaper"))
+        lb.add(ligne("Fond de Linlux", bouton("Remettre", lambda: self.fond(None))))
+
+    @staticmethod
+    def ini(version):
+        return os.path.expanduser(f"~/.config/gtk-{version}/settings.ini")
+
+    def lire_ini(self):
+        return dict(tuple(x.strip() for x in l.split("=", 1))
+                    for l in lire(self.ini("3.0")).splitlines() if "=" in l)
+
+    def theme(self, sombre):
+        for v in ("3.0", "4.0"):
+            chemin = self.ini(v)
+            garde = [l for l in lire(chemin).splitlines() if l.strip() and not l.startswith(
+                ("gtk-application-prefer-dark-theme", "gtk-theme-name", "[Settings]"))]
+            lignes = ["[Settings]", f"gtk-application-prefer-dark-theme={1 if sombre else 0}"]
+            if v == "3.0":
+                lignes.append(f"gtk-theme-name={'Adwaita-dark' if sombre else 'Adwaita'}")
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "w") as f:
+                f.write("\n".join(lignes + garde) + "\n")
+
+    def texte(self, dpi):
+        enregistrer("dpi", int(dpi))
+        appliquer_texte({"dpi": int(dpi)})
+
+    def fond(self, image):
+        perso = os.path.join(CONF_DIR, "fond")
+        try:
+            os.remove(perso)
+        except OSError:
+            pass
+        if image:
+            os.makedirs(CONF_DIR, exist_ok=True)
+            os.symlink(image, perso)
+        lance(["linlux-fond"])
+
+
+# ------------------------------------------------------------- Applications par défaut
+
+TYPES = [
+    ("Navigateur web", "web-browser", ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]),
+    ("Courriel", "mail-send", ["x-scheme-handler/mailto"]),
+    ("Fichiers", "system-file-manager", ["inode/directory"]),
+    ("Texte", "accessories-text-editor", ["text/plain"]),
+    ("Images", "image-x-generic", ["image/png", "image/jpeg", "image/gif", "image/webp"]),
+    ("Vidéos", "video-x-generic", ["video/mp4", "video/x-matroska", "video/webm"]),
+    ("Musique", "audio-x-generic", ["audio/mpeg", "audio/flac", "audio/ogg"]),
+    ("PDF", "x-office-document", ["application/pdf"]),
+]
+
+
+class PageApplis(Page):
+    titre, icone, cle = "Applications par défaut", "applications-internet", "applis"
+    mots = "navigateur ouvrir avec défaut courriel pdf images vidéos"
+
+    def construire(self):
+        lb = groupe(self.boite)
+        for nom, icone, types in TYPES:
+            applis = {}
+            for t in types:
+                for x in Gio.AppInfo.get_all_for_type(t):
+                    applis.setdefault(x.get_id(), x)
+            if not applis:
+                continue
+            defaut = Gio.AppInfo.get_default_for_type(types[0], False)
+            choix = sorted(((i, x.get_display_name()) for i, x in applis.items()), key=lambda p: p[1].lower())
+            lb.add(ligne(nom, combo(choix, defaut.get_id() if defaut else None,
+                                    lambda i, ap=applis, ty=types: self.choisir(ap[i], ty)), None, icone))
+
+    @staticmethod
+    def choisir(appli, types):
+        for t in types:
+            try:
+                appli.set_as_default_for_type(t)
+            except GLib.Error:
+                pass
+
+
+# ------------------------------------------------------------- Date et heure
+
+class PageDate(Page):
+    titre, icone, cle = "Date et heure", "x-office-calendar", "date"
+    mots = "horloge fuseau horaire heure synchronisation"
+
+    def construire(self):
+        lb = groupe(self.boite)
+        self.heure = label("", "titre-pc")
+        lb.add(ligne("Il est", self.heure, None, "x-office-calendar"))
+        info = dict(l.split("=", 1) for l in sortie(["timedatectl", "show"]).splitlines() if "=" in l)
+        self.charge = True
+        lb.add(ligne("Mettre à l'heure automatiquement", interrupteur(info.get("NTP") == "yes", self.synchro),
+                     "Par Internet · demande le mot de passe"))
+        self.charge = False
+        self.fuseau = Gtk.ComboBoxText.new_with_entry()
+        for z in sortie(["timedatectl", "list-timezones"]).splitlines():
+            self.fuseau.append(z, z)
+        self.fuseau.set_active_id(info.get("Timezone", ""))
+        comp = Gtk.EntryCompletion(model=self.fuseau.get_model(), text_column=0)
+        self.fuseau.get_child().set_completion(comp)
+        self.fuseau.get_child().set_width_chars(22)
+        b = Gtk.Box(spacing=6)
+        b.pack_start(self.fuseau, False, False, 0)
+        b.pack_start(bouton("Changer", self.changer_fuseau), False, False, 0)
+        lb.add(ligne("Fuseau horaire", b, "Demande le mot de passe"))
+        GLib.timeout_add(1000, self.tic)
+        self.tic()
+
+    def tic(self):
+        self.heure.set_text(time.strftime("%A %d %B %Y   %H:%M:%S"))
+        return True
+
+    def synchro(self, on):
+        if not self.charge:
+            en_fond(lambda: execute(["timedatectl", "set-ntp", "true" if on else "false"], 120), self.apres)
+
+    def changer_fuseau(self):
+        z = self.fuseau.get_child().get_text().strip()
+        en_fond(lambda: execute(["timedatectl", "set-timezone", z], 120), self.apres)
+
+    def apres(self, r):
+        if not r[0]:
+            message(self.fenetre, "Échec", r[1])
+
+
+# ------------------------------------------------------------- Mises à jour
+
+class PageMaj(Page):
+    titre, icone, cle = "Mises à jour", "software-update-available", "maj"
+    mots = "mise à jour upgrade apt logiciels linlux réinstaller"
+
+    def construire(self):
+        lb = groupe(self.boite)
+        commit = lire("/var/lib/linlux/maj-commit").strip()
+        lb.add(ligne("Version installée", label(commit[:7] or "—", "valeur"), None, "system-software-update"))
+        b = Gtk.Box(spacing=8)
+        cherche = bouton("Rechercher", lambda: self.lancer(["linlux-maj", "--update"]), icone="view-refresh")
+        installe = bouton("Installer", lambda: self.lancer(["pkexec", "linlux-maj", "--upgrade", "-y"]),
+                          "suggested-action")
+        b.pack_start(cherche, False, False, 0)
+        b.pack_start(installe, False, False, 0)
+        lb.add(ligne("Linlux et paquets Debian", b, "L'installation demande le mot de passe"))
+        reinst = bouton("Réinstaller", lambda: self.lancer(["pkexec", "linlux-logiciels", "--force"]))
+        lb.add(ligne("Logiciels de Linlux", reinst, "Si une partie de l'installation a échoué"))
+        self.boutons = [cherche, installe, reinst]
+        self.attente = Gtk.Spinner()
+        self.boite.pack_start(self.attente, False, False, 0)
+        self.tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                               left_margin=10, right_margin=10, top_margin=8, bottom_margin=8)
+        self.tv.get_style_context().add_class("journal")
+        self.texte = self.tv.get_buffer()
+        sc = Gtk.ScrolledWindow(min_content_height=320)
+        sc.add(self.tv)
+        self.boite.pack_start(sc, True, True, 0)
+
+    def lancer(self, cmd):
+        for b in self.boutons:
+            b.set_sensitive(False)
+        self.attente.start()
+        self.texte.set_text("$ " + " ".join(cmd) + "\n")
+        env = dict(os.environ, PATH=chemin_complet(), TERM="dumb")
+
+        def travail():
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, text=True, env=env)
+            except OSError as e:
+                GLib.idle_add(self.ajoute, f"{e}\n")
+                return -1
+            for l in p.stdout:
+                GLib.idle_add(self.ajoute, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l))
+            return p.wait()
+        en_fond(travail, self.fini)
+
+    def ajoute(self, l):
+        self.texte.insert(self.texte.get_end_iter(), l)
+        self.tv.scroll_to_iter(self.texte.get_end_iter(), 0, False, 0, 0)
+        return False
+
+    def fini(self, code):
+        self.attente.stop()
+        for b in self.boutons:
+            b.set_sensitive(True)
+        self.ajoute({0: "\n✔ Terminé.\n", 1: "\n✔ Déjà à jour.\n",
+                     126: "\n✘ Mot de passe refusé ou annulé.\n"}.get(code, f"\n✘ Code de sortie {code}.\n"))
+
+
+# ------------------------------------------------------------- À propos
+
+def infos_pc():
+    i = {}
+    osr = dict(l.split("=", 1) for l in lire("/etc/os-release").splitlines() if "=" in l)
+    i["systeme"] = osr.get("PRETTY_NAME", "Linlux").strip('"')
+    commit = lire("/var/lib/linlux/maj-commit").strip()
+    if commit:
+        i["systeme"] += f"  ·  {commit[:7]}"
+    i["noyau"] = platform.release()
+    modele = " ".join(x for x in (lire("/sys/class/dmi/id/sys_vendor").strip(),
+                                  lire("/sys/class/dmi/id/product_name").strip()) if x)
+    i["modele"] = modele or "—"
+    cpu = next((l.split(":", 1)[1].strip() for l in lire("/proc/cpuinfo").splitlines()
+                if l.startswith("model name")), platform.machine())
+    i["processeur"] = f"{' '.join(cpu.split())}  ({os.cpu_count()} cœurs)"
+    gpu = [l.split(": ", 1)[1] for l in sortie(["lspci"]).splitlines()
+           if any(k in l for k in ("VGA", "3D controller", "Display controller"))]
+    i["graphique"] = gpu[0] if gpu else "—"
+    mem = {}
+    for l in lire("/proc/meminfo").splitlines():
+        k, v = l.split(":", 1)
+        mem[k] = int(v.split()[0]) * 1024
+    tot = mem.get("MemTotal", 0)
+    i["memoire"] = (tot - mem.get("MemAvailable", 0), tot)
+    st = os.statvfs("/")
+    i["disque"] = ((st.f_blocks - st.f_bavail) * st.f_frsize, st.f_blocks * st.f_frsize)
+    s = int(float((lire("/proc/uptime").split() or ["0"])[0]))
+    j, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    i["allume"] = (f"{j} j " if j else "") + f"{h} h {m:02d} min"
+    ips = sortie(["ip", "-4", "-o", "addr", "show", "scope", "global"]).splitlines()
+    i["adresse"] = ", ".join(l.split()[3].split("/")[0] for l in ips) or "pas de réseau"
+    return i
+
+
+class PageAPropos(Page):
+    titre, icone, cle = "À propos de ce PC", "computer", "apropos"
+    mots = "infos système processeur mémoire disque version modèle"
+
+    def construire(self):
+        self.contenu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.boite.pack_start(self.contenu, False, False, 0)
+
+    def rafraichir(self):
+        vider(self.contenu)
+        i = infos_pc()
+        lb = groupe(self.contenu)
+        tete = ligne(socket.gethostname(), None, f"{i['systeme']}  ·  {os.environ.get('USER', '')}", "computer")
+        tete.titre.get_style_context().add_class("titre-pc")
+        lb.add(tete)
+        for k, v in (("Modèle", i["modele"]), ("Processeur", i["processeur"]),
+                     ("Carte graphique", i["graphique"]), ("Noyau", i["noyau"]),
+                     ("Adresse IP", i["adresse"]), ("Allumé depuis", i["allume"])):
+            val = label(v, "valeur", xalign=1, ellipsize=Pango.EllipsizeMode.END, max_width_chars=46)
+            val.set_tooltip_text(v)
+            lb.add(ligne(k, val))
+        lb = groupe(self.contenu, "STOCKAGE")
+        for nom, (pris, tot) in (("Mémoire vive", i["memoire"]), ("Disque", i["disque"])):
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            b.pack_start(label(f"{taille(pris)} / {taille(tot)}", "valeur", xalign=1), False, False, 0)
+            niv = Gtk.LevelBar(min_value=0, max_value=1)
+            niv.set_value(pris / tot if tot else 0)
+            niv.add_offset_value("high", 0.85)
+            niv.add_offset_value("full", 1.0)
+            niv.set_size_request(260, -1)
+            b.pack_start(niv, False, False, 0)
+            lb.add(ligne(nom, b))
+        self.contenu.show_all()
+
+
+# ------------------------------------------------------------- Fenêtre
+
+PAGES = [PageWifi, PageBluetooth, PageSon, PageEcrans, PageClavier, PageSouris,
+         PageEnergie, PageApparence, PageApplis, PageDate, PageMaj, PageAPropos]
+
+
+class Fenetre(Gtk.ApplicationWindow):
+    def __init__(self, app, page=None):
+        super().__init__(application=app, title="Paramètres")
+        self.set_default_size(1040, 740)
+        self.set_icon_name("preferences-system")
+        barre = Gtk.HeaderBar(show_close_button=True, title="Paramètres")
+        self.set_titlebar(barre)
+        self.recherche = Gtk.SearchEntry(placeholder_text="Rechercher…")
+        self.recherche.connect("search-changed", self.filtrer)
+        barre.pack_start(self.recherche)
+        self.connect("key-press-event", self.touche)
+
+        h = Gtk.Box()
+        self.add(h)
+        cote = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        cote.get_style_context().add_class("cote")
+        cote.set_size_request(250, -1)
+        self.menu = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE, margin_top=8)
+        self.menu.get_style_context().add_class("cote")
+        cote.add(self.menu)
+        h.pack_start(cote, False, False, 0)
+        self.pile = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        h.pack_start(self.pile, True, True, 0)
+
+        self.pages = {}
+        for P in PAGES:
+            p = P(self)
+            self.pages[P.cle] = p
+            self.pile.add_named(p, P.cle)
+            row = Gtk.ListBoxRow()
+            row.cle = P.cle
+            row.texte = f"{P.titre} {P.mots}".lower()
+            b = Gtk.Box(spacing=12)
+            b.pack_start(Gtk.Image.new_from_icon_name(P.icone, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+            b.pack_start(label(P.titre), False, False, 0)
+            row.add(b)
+            self.menu.add(row)
+        self.menu.connect("row-selected", self.choisir)
+        self.show_all()
+        self.aller(page)
+
+    def aller(self, cle):
+        row = next((r for r in self.menu.get_children() if r.cle == cle), None)
+        self.menu.select_row(row or self.menu.get_row_at_index(0))
+
+    def choisir(self, _, row):
+        if row is not None:
+            p = self.pages[row.cle]
+            self.pile.set_visible_child(p)
+            p.rafraichir()
+
+    def filtrer(self, e):
+        q = e.get_text().strip().lower()
+        premier = None
+        for r in self.menu.get_children():
+            ok = all(m in r.texte for m in q.split())
+            r.set_visible(ok)
+            if ok and premier is None:
+                premier = r
+        if premier and q:
+            self.menu.select_row(premier)
+
+    def touche(self, _, ev):
+        if ev.keyval == Gdk.KEY_Escape:
+            if self.recherche.get_text():
+                self.recherche.set_text("")
+            else:
+                self.close()
+            return True
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_f, Gdk.KEY_F):
+            self.recherche.grab_focus()
+            return True
+        return False
+
+
+# ------------------------------------------------------------- Menu rapide
+
+class MenuRapide(Gtk.Window):
+    """Petit menu en haut à droite (comme sur GNOME) : réglages rapides,
+    paramètres, verrouiller, veille, déconnexion, redémarrer, éteindre."""
+
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        cadre = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        cadre.get_style_context().add_class("menu")
+        dedans = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=18)
+        cadre.pack_start(dedans, True, True, 0)
+        self.add(cadre)
+
+        tete = Gtk.Box(spacing=10)
+        tete.pack_start(Gtk.Image.new_from_icon_name("avatar-default", Gtk.IconSize.DND), False, False, 0)
+        tete.pack_start(label(os.environ.get("USER", ""), "valeur"), True, True, 0)
+        for p in batteries()[:1]:
+            tete.pack_end(label(f"Batterie {lire(p + '/capacity').strip()} %", "petit"), False, False, 0)
+        dedans.pack_start(tete, False, False, 0)
+        dedans.pack_start(Rapides(), False, False, 0)
+        dedans.pack_start(Gtk.Separator(), False, False, 0)
+
+        verrou = next((c for c in (["dm-tool", "lock"], ["light-locker-command", "-l"],
+                                   ["xflock4"], ["slock"]) if a(c[0])), None)
+        session = os.environ.get("XDG_SESSION_ID")
+        actions = [("preferences-system", "Paramètres", ["linlux-parametres"], False),
+                   ("system-lock-screen", "Verrouiller", verrou, False),
+                   ("weather-clear-night", "Mettre en veille", ["systemctl", "suspend"], False),
+                   ("system-log-out", "Se déconnecter",
+                    ["loginctl", "terminate-session", session] if session else ["pkill", "-x", "linwm"], True),
+                   ("system-reboot", "Redémarrer", ["systemctl", "reboot"], True),
+                   ("system-shutdown", "Éteindre", ["systemctl", "poweroff"], True)]
+        self.info = label(" ", "petit", xalign=0.5)
+        self.attend = None
+        boutons = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        for icone, nom, cmd, confirmer in actions:
+            if not cmd:
+                continue
+            b = Gtk.Button()
+            b.set_image(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.LARGE_TOOLBAR))
+            b.set_tooltip_text(nom)
+            b.get_style_context().add_class("rond")
+            b.connect("clicked", self.clic, nom, cmd, confirmer)
+            b.connect("enter-notify-event", lambda w, e, n=nom: self.attend or self.info.set_text(n))
+            boutons.pack_start(b, False, False, 0)
+        dedans.pack_start(boutons, False, False, 0)
+        dedans.pack_start(self.info, False, False, 0)
+
+        self.connect("button-press-event", self.clic_dehors)
+        self.connect("key-press-event", lambda w, e: e.keyval == Gdk.KEY_Escape and self.fermer())
+        self.set_size_request(360, -1)
+        self.show_all()
+        self.placer()
+        GLib.timeout_add(50, self.saisir)
+
+    def placer(self):
+        disp = Gdk.Display.get_default()
+        _, px, py = disp.get_default_seat().get_pointer().get_position()
+        mon = disp.get_monitor_at_point(px, py).get_geometry()
+        w = self.get_size()[0]
+        try:   # hauteur de la barre de linwm (×2 sur écran 4K)
+            dpi = float(sortie(["xrdb", "-get", "Xft.dpi"]) or 96)
+        except ValueError:
+            dpi = 96
+        bh = 27 * max(1, round(dpi / 96))
+        self.move(mon.x + mon.width - w - 6, mon.y + bh + 4)
+
+    def saisir(self):
+        """Prend souris et clavier : un clic en dehors ferme le menu."""
+        seat = Gdk.Display.get_default().get_default_seat()
+        r = seat.grab(self.get_window(), Gdk.SeatCapabilities.ALL, True, None, None, None)
+        self.essais = getattr(self, "essais", 0) + 1
+        return r != Gdk.GrabStatus.SUCCESS and self.essais < 40
+
+    def clic_dehors(self, w, e):
+        wx, wy = self.get_position()
+        ww, wh = self.get_size()
+        if not (wx <= e.x_root < wx + ww and wy <= e.y_root < wy + wh):
+            self.fermer()
+        return False
+
+    def clic(self, _, nom, cmd, confirmer):
+        if confirmer and self.attend != nom:
+            self.attend = nom
+            self.info.set_markup(f"<b>{GLib.markup_escape_text(nom)} ?</b>  Clique encore pour confirmer")
+            return
+        self.fermer()
+        lance(cmd)
+
+    def fermer(self):
+        Gdk.Display.get_default().get_default_seat().ungrab()
+        Gtk.main_quit()
+        return True
+
+
+# ------------------------------------------------------------- lancement
+
+def style():
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+
+
+def page_demandee(args):
+    return args[args.index("--page") + 1] if "--page" in args[:-1] else None
+
+
+def main():
+    args = sys.argv[1:]
+    if "--appliquer" in args:
+        appliquer_tout()
+        return
+    if "--menu" in args:
+        style()
+        MenuRapide()
+        Gtk.main()
+        return
+    # une seule fenêtre : relancer la commande remet la fenêtre ouverte devant
+    app = Gtk.Application(application_id="org.linlux.Parametres",
+                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def ligne_cmd(app, cl):
+        p = page_demandee(cl.get_arguments()[1:])
+        f = app.get_active_window()
+        if f:
+            if p:
+                f.aller(p)
+            f.present()
+        else:
+            style()
+            Fenetre(app, p)
+        return 0
+    app.connect("command-line", ligne_cmd)
+    app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    main()

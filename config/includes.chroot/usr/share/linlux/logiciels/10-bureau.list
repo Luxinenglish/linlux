@@ -17,3 +17,5 @@ brightnessctl
 playerctl
 xinput
 gnome-calculator
+# fenêtre de mot de passe pour les Paramètres (fuseau horaire, mises à jour…)
+mate-polkit

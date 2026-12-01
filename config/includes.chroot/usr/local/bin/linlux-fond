@@ -10,6 +10,9 @@
 [ -n "$DISPLAY" ] || exit 0
 
 FOND=/usr/share/backgrounds/linlux/linlux.png
+# fond choisi dans Paramètres > Apparence (lien vers l'image)
+PERSO="${XDG_CONFIG_HOME:-$HOME/.config}/linlux/fond"
+[ -f "$PERSO" ] && FOND="$PERSO"
 
 if command -v feh >/dev/null 2>&1 && [ -f "$FOND" ]; then
     exec feh --no-fehbg --bg-fill "$FOND"

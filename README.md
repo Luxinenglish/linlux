@@ -75,6 +75,7 @@ Pour `make test` : `sudo apt install xserver-xephyr xterm suckless-tools`
 | Super + Entrée  ou  Ctrl + Alt + T | Terminal (coupe la fenêtre active en deux) |
 | Super, Super (double appui) | Rechercher une appli, comme Spotlight (Échap pour fermer) |
 | Super + D             | Lanceur d'applis (dmenu)                         |
+| Super + I             | Paramètres (clic en haut à droite de la barre : menu rapide) |
 | Super + Q             | Fermer la fenêtre                                |
 | Super + J / K         | Fenêtre suivante / précédente                    |
 | Super + Maj + J / K   | Déplacer la fenêtre dans la pile                 |
@@ -84,6 +85,7 @@ Pour `make test` : `sudo apt install xserver-xephyr xterm suckless-tools`
 | Super + R             | Tourner la découpe de la fenêtre active (côte à côte ↔ haut/bas) |
 | Super + M             | Mode monocle (une fenêtre à la fois)             |
 | Super + Espace        | Fenêtre flottante / en mosaïque                  |
+| Super + ← → ↑ ↓       | Remettre une fenêtre flottante dans la mosaïque, de ce côté ; sinon l'échanger avec sa voisine dans cette direction |
 | Super + F             | Plein écran                                      |
 | Super + S             | Épingler : visible sur tous les bureaux, au-dessus |
 | Super + 1…9           | Aller au bureau 1…9 (touches & é " … en AZERTY)  |

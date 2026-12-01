@@ -8,7 +8,10 @@
 #   - par linwm à chaque écran branché / débranché, ou quand la fenêtre
 #     de la VM change de taille (la VM propose alors une nouvelle résolution).
 # Ne fait rien si rien n'a changé depuis la dernière fois (--force : refait tout).
-# Pour une disposition sur mesure (écran à gauche, au-dessus…) : arandr.
+# Disposition sur mesure : Paramètres > Écrans. Elle est gardée dans
+# ~/.config/linlux/ecrans/<signature> (une par combinaison d'écrans) et
+# appliquée ici à la place du réglage automatique.
+#   linlux-ecrans --signature   affiche la signature des écrans branchés
 #
 # Sous VirtualBox sans additions invité (Debian ne fournit plus VBoxClient),
 # lance aussi linlux-ecrans-vbox, qui transmet la taille de la fenêtre de la
@@ -34,8 +37,23 @@ Q="$(xrandr --query 2>/dev/null)" || exit 0
 SIG="$(printf '%s\n' "$Q" | awk '
 	/^[^ \t]/ { out = $1; conn = ($2 == "connected"); if (conn) printf "%s=", out; next }
 	conn && /^ / && /\+/ && !vu[out]++ { printf "%s ", $1 }')"
+CLE="$(printf '%s' "$SIG" | md5sum | cut -c1-16)"
+if [ "$1" = "--signature" ]; then
+	echo "$CLE"; exit 0
+fi
 if [ "$1" != "--force" ] && [ -f "$ETAT" ] && [ "$(cat "$ETAT")" = "$SIG" ]; then
 	exit 0
+fi
+
+# Réglage choisi dans les Paramètres pour ces écrans-là (une option par ligne)
+PERSO="${XDG_CONFIG_HOME:-$HOME/.config}/linlux/ecrans/$CLE"
+if [ -n "${HOME:-}" ] && [ -s "$PERSO" ]; then
+	set --
+	while IFS= read -r opt; do [ -n "$opt" ] && set -- "$@" "$opt"; done < "$PERSO"
+	if xrandr "$@"; then
+		printf '%s' "$SIG" > "$ETAT"
+		exit 0
+	fi
 fi
 
 set --

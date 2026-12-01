@@ -109,6 +109,7 @@ static void togglemonocle(const Arg *arg);
 static void cyclelayout(const Arg *arg);
 static void rotatesplit(const Arg *arg);
 static void togglefloating(const Arg *arg);
+static void snapdir(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglesticky(const Arg *arg);
 static void view(const Arg *arg);
@@ -1024,6 +1025,20 @@ wslabelw(int i)
 	return textw(label, strlen(label)) + 2 * barpad;
 }
 
+/* Largeur du bouton du menu rapide, tout à droite de la barre */
+static int
+menubtnw(void)
+{
+	return bh + barpad;
+}
+
+/* Largeur de la zone cliquable « menu rapide » (texte d'état + bouton) */
+static int
+statuszonew(void)
+{
+	return textw(status, strlen(status)) + 2 * barpad + menubtnw();
+}
+
 /* Dessine la barre de l'écran m (dans barpm, puis copiée dans sa fenêtre) */
 static void
 drawbar(Monitor *m)
@@ -1061,11 +1076,21 @@ drawbar(Monitor *m)
 	w = textw(lsym, strlen(lsym)) + 2 * barpad;
 	drawtext(x, w, lsym, &cfg, &cbg);
 	x += w;
-	/* 3. Le texte d'état à droite (défini par « xsetroot -name ») */
-	stw = textw(status, strlen(status)) + 2 * barpad;
-	if (stw > m->w - x)
-		stw = m->w - x;
-	drawtext(m->w - stw, stw, status, &cfg, &cbg);
+	/* 3. Tout à droite : le bouton du menu rapide (petit triangle), puis à
+	 *    sa gauche le texte d'état (défini par « xsetroot -name »). Un clic
+	 *    sur l'un ou l'autre ouvre le menu rapide (voir barclick). */
+	{
+		int iw = menubtnw(), cx = m->w - iw / 2, cy = bh / 2, t = MAX(3, bh / 6);
+		XPoint tri[3] = { { cx - t, cy - t / 2 }, { cx + t, cy - t / 2 }, { cx, cy + t / 2 + 1 } };
+		drawtext(m->w - iw, iw, "", &cfg, &cbg);
+		XSetForeground(dpy, gc, cfg.pixel);
+		XFillPolygon(dpy, barpm, gc, tri, 3, Convex, CoordModeOrigin);
+		stw = textw(status, strlen(status)) + 2 * barpad;
+		if (stw > m->w - iw - x)
+			stw = m->w - iw - x;
+		drawtext(m->w - iw - stw, stw, status, &cfg, &cbg);
+		stw += iw;
+	}
 	/* 4. Le titre de la fenêtre active au milieu */
 	if (m->w - stw - x > 0)
 		drawtext(x, m->w - stw - x, s ? s->name : "", s && act ? &cselfg : &cfg, &cbg);
@@ -1109,6 +1134,11 @@ barclick(XButtonEvent *ev, int m)
 			view(&a);
 			return;
 		}
+	}
+	/* en haut à droite (heure, triangle) : menu rapide, comme sur GNOME */
+	if (ev->x >= mons[m].w - statuszonew()) {
+		Arg a = { .v = menurapidecmd };
+		spawn(&a);
 	}
 }
 
@@ -1975,6 +2005,98 @@ togglefloating(const Arg *arg)
 		c->fx = c->x; c->fy = c->y; c->fw = c->w; c->fh = c->h;
 	}
 	arrange();
+}
+
+/* Place la fenêtre c sur tout un côté de l'écran (dir : 0 gauche, 1 droite,
+ * 2 haut, 3 bas) : nouvelle découpe à la racine de l'arbre, et en tête ou
+ * en fin de liste pour les autres dispositions.
+ *
+ *   Super+← :  [ c | reste ]      Super+↓ :  [ reste ]
+ *                                            [   c   ]
+ */
+static void
+snapside(Client *c, int dir)
+{
+	Node *leaf, *s, *r;
+	Client **pp;
+	int debut = dir == 0 || dir == 2;
+
+	treeremove(c);
+	/* place dans la liste : en tête (←, ↑) ou à la fin (→, ↓) */
+	for (pp = &clients; *pp != c; pp = &(*pp)->next);
+	*pp = c->next;
+	if (debut) {
+		c->next = clients;
+		clients = c;
+	} else {
+		c->next = NULL;
+		for (pp = &clients; *pp; pp = &(*pp)->next);
+		*pp = c;
+	}
+	if (!(leaf = calloc(1, sizeof *leaf)))
+		die("plus de mémoire");
+	leaf->c = c;
+	c->leaf = leaf;
+	if (!(r = tree[c->ws])) {
+		tree[c->ws] = leaf;
+		return;
+	}
+	if (!(s = calloc(1, sizeof *s)))
+		die("plus de mémoire");
+	s->ratio = 0.5;
+	s->vert = dir < 2;
+	s->a = debut ? leaf : r;
+	s->b = debut ? r : leaf;
+	r->parent = leaf->parent = s;
+	tree[c->ws] = s;
+}
+
+/* Super + flèche :
+ *   - fenêtre flottante : elle reprend sa place dans la mosaïque, sur le
+ *     côté de l'écran indiqué par la flèche ;
+ *   - fenêtre en mosaïque : elle échange sa place avec sa voisine dans
+ *     cette direction (ou, s'il n'y en a pas, prend tout ce côté de l'écran). */
+static void
+snapdir(const Arg *arg)
+{
+	Client *c = sel[CURWS], *t, *best = NULL;
+	int dir = arg->i, cx, cy, d, bestd = 0;
+
+	if (!c || c->fullscreen || c->ws != CURWS)
+		return;
+	if (c->floating) {
+		c->floating = 0;
+		snapside(c, dir);
+		arrange();
+		focus(c);
+		return;
+	}
+	cx = c->x + c->w / 2;
+	cy = c->y + c->h / 2;
+	for (t = clients; t; t = t->next) {
+		int tx = t->x + t->w / 2, ty = t->y + t->h / 2, dx = tx - cx, dy = ty - cy;
+		if (t == c || !istiled(t))
+			continue;
+		/* dans la bonne direction, et plus dans cet axe que dans l'autre */
+		if ((dir == 0 && !(dx < 0 && -dx >= abs(dy) / 2)) ||
+		    (dir == 1 && !(dx > 0 &&  dx >= abs(dy) / 2)) ||
+		    (dir == 2 && !(dy < 0 && -dy >= abs(dx) / 2)) ||
+		    (dir == 3 && !(dy > 0 &&  dy >= abs(dx) / 2)))
+			continue;
+		d = abs(dx) + abs(dy);
+		if (!best || d < bestd) {
+			best = t;
+			bestd = d;
+		}
+	}
+	if (best)
+		swapclients(c, best);
+	else if (c->leaf && c->leaf != tree[c->ws])
+		snapside(c, dir);
+	else
+		return;
+	arrange();
+	focus(c);
 }
 
 /* Super + S : épingler la fenêtre active (visible sur tous les bureaux,

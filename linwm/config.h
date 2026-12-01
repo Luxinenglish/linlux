@@ -60,6 +60,10 @@ static const char *capturezone[] = { "xfce4-screenshooter", "-r", NULL };
 #endif
 static const KeySym tapkeys[] = { TAPKEY };
 static const char *searchcmd[] = { "linlux-recherche", NULL };
+
+/* Paramètres (Super + I) et menu rapide (clic en haut à droite de la barre) */
+static const char *paramcmd[] = { "linlux-parametres", NULL };
+static const char *menurapidecmd[] = { "linlux-parametres", "--menu", NULL };
 static const Time doubletap = 400;   /* délai max entre les deux appuis (ms) */
 
 /* Raccourcis clavier.
@@ -75,6 +79,7 @@ static const Key keys[] = {
 	{ MODKEY,            XK_KP_Enter,  spawn,            {.v = termcmd} },  /* Entrée du pavé numérique */
 	{ ControlMask|Mod1Mask, XK_t,      spawn,            {.v = termcmd} },  /* comme sous Ubuntu */
 	{ MODKEY,            XK_d,         spawn,            {.v = menucmd} },
+	{ MODKEY,            XK_i,         spawn,            {.v = paramcmd} },
 	{ MODKEY,            XK_q,         killclient,       {0} },
 	{ MODKEY,            XK_j,         focusstack,       {.i = +1} },
 	{ MODKEY,            XK_k,         focusstack,       {.i = -1} },
@@ -87,6 +92,10 @@ static const Key keys[] = {
 	{ MODKEY,            XK_t,         cyclelayout,      {0} },
 	{ MODKEY,            XK_r,         rotatesplit,      {0} },
 	{ MODKEY,            XK_space,     togglefloating,   {0} },
+	{ MODKEY,            XK_Left,      snapdir,          {.i = 0} },  /* remettre / déplacer la fenêtre */
+	{ MODKEY,            XK_Right,     snapdir,          {.i = 1} },
+	{ MODKEY,            XK_Up,        snapdir,          {.i = 2} },
+	{ MODKEY,            XK_Down,      snapdir,          {.i = 3} },
 	{ MODKEY,            XK_f,         togglefullscreen, {0} },
 	{ MODKEY,            XK_s,         togglesticky,     {0} },  /* épingler sur tous les bureaux */
 	{ MODKEY,            XK_o,         focusmon,         {.i = +1} },  /* écran suivant */

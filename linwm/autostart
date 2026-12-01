@@ -4,6 +4,16 @@
 # Fond d'écran (linwm le repose aussi à chaque changement de taille d'écran)
 linlux-fond
 
+# Réglages choisis dans les Paramètres (clavier, souris, veille, taille du texte)
+command -v linlux-parametres >/dev/null 2>&1 && linlux-parametres --appliquer &
+
+# Fenêtre de mot de passe quand une appli demande les droits administrateur
+# (Paramètres : fuseau horaire, mises à jour…)
+for agent in /usr/libexec/polkit-mate-authentication-agent-1 \
+             /usr/lib/x86_64-linux-gnu/polkit-mate/polkit-mate-authentication-agent-1; do
+	[ -x "$agent" ] && { "$agent" & break; }
+done
+
 # Texte à droite de la barre : date, heure locale, heure à Séoul et à Washington.
 # (s'arrête tout seul quand la session se ferme, car xsetroot échoue)
 while xsetroot -name "$(date '+%a %d %b  %H:%M')  |  Séoul $(TZ=Asia/Seoul date +%H:%M)  |  Washington $(TZ=America/New_York date +%H:%M)"; do
