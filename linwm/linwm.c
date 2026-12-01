@@ -1203,12 +1203,16 @@ updatemonitors(void)
 		else
 			XMoveResizeWindow(dpy, mons[i].barwin, mons[i].x, mons[i].y, mons[i].w, bh);
 	}
-	/* une seule image de barre, assez large pour le plus grand écran */
+	/* une seule image de barre, assez large pour le plus grand écran
+	 * (largeur prise sur les écrans eux-mêmes : sw peut encore être
+	 * l'ancienne taille quand l'écran vient de grandir) */
+	for (i = 0, j = sw; i < nmons; i++)
+		j = MAX(j, mons[i].w);
 	if (bardraw)
 		XftDrawDestroy(bardraw);
 	if (barpm)
 		XFreePixmap(dpy, barpm);
-	barpm = XCreatePixmap(dpy, root, sw, bh, DefaultDepth(dpy, screen));
+	barpm = XCreatePixmap(dpy, root, j, bh, DefaultDepth(dpy, screen));
 	bardraw = XftDrawCreate(dpy, barpm, DefaultVisual(dpy, screen), DefaultColormap(dpy, screen));
 	return 1;
 }
@@ -1596,6 +1600,10 @@ rootconfigure(XEvent *e)
 
 	if (ev->window != root || (ev->width == sw && ev->height == sh))
 		return;
+	/* met à jour la taille d'écran connue de Xlib (DisplayWidth…), sinon
+	 * screenschanged() relirait l'ancienne */
+	if (rrevbase >= 0)
+		XRRUpdateConfiguration(e);
 	/* la taille totale a changé (xrandr) */
 	refairefond();
 	sw = ev->width;

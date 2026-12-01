@@ -216,6 +216,33 @@ deb_github() {  # deb_github depot/nom 'regex'
 pwndbg()  { deb_github pwndbg/pwndbg '^pwndbg_.*_amd64\.deb$'; }
 radare2() { deb_github radareorg/radare2 '^radare2_.*_amd64\.deb$'; }
 
+# VeraCrypt : .deb officiel publié sur GitHub (pas dans Debian). La liste des
+# SHA-256 est signée par l'équipe VeraCrypt : on vérifie la signature avec leur
+# clé (empreinte fixée ici), puis la somme du .deb.
+VERACRYPT_CLE=5069A233D55A0EEB174A5FC3821ACD02680D16DE
+veracrypt() {
+	d="$TMP/vc"; mkdir -p "$d" || return 1
+	# version de Debian (/etc/os-release est celui de Linlux) : 13.x → 13
+	deb="$(cut -d. -f1 /etc/debian_version 2>/dev/null)"
+	case "$deb" in [0-9]|[0-9][0-9]) ;; *) deb=13 ;; esac
+	v="$(curl -fsSL https://api.github.com/repos/veracrypt/VeraCrypt/releases/latest \
+		| jq -r '.tag_name' | sed 's/^VeraCrypt_//')"
+	case "$v" in [0-9]*.[0-9]*) ;; *) return 1 ;; esac
+	f="veracrypt-$v-Debian-$deb-amd64.deb"
+	u="https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_$v"
+	curl -fsSL -o "$d/cle.asc" https://www.veracrypt.fr/VeraCrypt_PGP_public_key.asc &&
+	[ "$(gpg --show-keys --with-colons "$d/cle.asc" | awk -F: '/^fpr/ { print $10; exit }')" = "$VERACRYPT_CLE" ] &&
+	gpg --dearmor < "$d/cle.asc" > "$d/cle.gpg" &&
+	curl -fsSL -o "$d/sommes" "$u/veracrypt-$v-sha256sum.txt" &&
+	curl -fsSL -o "$d/sommes.sig" "$u/veracrypt-$v-sha256sum.txt.sig" &&
+	gpgv --keyring "$d/cle.gpg" "$d/sommes.sig" "$d/sommes" &&
+	curl -fsSL -o "$d/$f" "$u/$f" &&
+	# (sommes en majuscules, fin de ligne Windows : on remet au format de sha256sum)
+	( cd "$d" && tr -d '\r' < sommes | awk -v f="$f" '$2 == f { print tolower($1) "  " f }' \
+		| grep . | sha256sum -c - ) &&
+	apti "$d/$f"
+}
+
 scrcpy() {
 	u="$(gh_fichier Genymobile/scrcpy '^scrcpy-linux-x86_64-.*\.tar\.gz$')" && [ -n "$u" ] || return 1
 	rm -rf /opt/scrcpy && mkdir -p /opt/scrcpy &&
@@ -321,6 +348,7 @@ etape "jadx"                                  jadx
 etape "pwndbg"                                pwndbg
 etape "radare2"                               radare2
 etape "scrcpy"                                scrcpy
+etape "VeraCrypt"                             veracrypt
 etape "nikto"                                 nikto
 etape "SecLists (sélection)"                  seclists
 etape "Sniffle"                               sniffle
