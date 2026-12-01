@@ -1,0 +1,3 @@
+# VirtualBox : /dev/vboxuser ouvert à tous (comme le font les additions invité),
+# pour que linlux-ecrans-vbox puisse aussi être lancé depuis la session.
+KERNEL=="vboxuser", MODE="0666"

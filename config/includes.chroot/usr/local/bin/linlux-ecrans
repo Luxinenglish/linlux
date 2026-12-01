@@ -9,6 +9,15 @@
 #     de la VM change de taille (la VM propose alors une nouvelle résolution).
 # Ne fait rien si rien n'a changé depuis la dernière fois (--force : refait tout).
 # Pour une disposition sur mesure (écran à gauche, au-dessus…) : arandr.
+#
+# Sous VirtualBox sans additions invité (Debian ne fournit plus VBoxClient),
+# lance aussi linlux-ecrans-vbox, qui transmet la taille de la fenêtre de la
+# VM au pilote graphique (un seul exemplaire tourne, il ne fait rien ailleurs).
+
+if [ -e /dev/vboxguest ] && command -v linlux-ecrans-vbox >/dev/null 2>&1 &&
+   ! pgrep -x VBoxClient >/dev/null 2>&1; then
+	linlux-ecrans-vbox || true
+fi
 
 command -v xrandr >/dev/null 2>&1 || exit 0
 [ -n "$DISPLAY" ] || exit 0
