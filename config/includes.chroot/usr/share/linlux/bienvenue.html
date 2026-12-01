@@ -20,10 +20,28 @@
         font-weight: bold;
     }
 
+    body {
+        font-family: sans-serif;
+        max-width: 1000px;
+        margin: 0 auto;
+        padding: 0 16px 40px;
+    }
+
+    code {
+        font-family: monospace;
+        background-color: #eee;
+        padding: 1px 4px;
+        border-radius: 3px;
+    }
+
     tr:nth-child(even) {
         background-color: #f2f2f2;
     }
 </style>
+
+<h1>Bienvenue sur Linlux</h1>
+
+<h2>Raccourcis clavier</h2>
 
 <table>
     <thead>
@@ -132,6 +150,131 @@
     <tr>
         <td>Super + Maj + E</td>
         <td>Quitter</td>
+    </tr>
+    </tbody>
+</table>
+
+<h2>Commandes de Linlux</h2>
+
+<p>À taper dans un terminal (Super + Entrée).</p>
+
+<table>
+    <thead>
+    <tr>
+        <th>Commande</th>
+        <th>Ce qu'elle fait</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr>
+        <th colspan="2">Mettre Linlux à jour</th>
+    </tr>
+    <tr>
+        <td><code>linlux-maj --update</code></td>
+        <td>Cherche une mise à jour de Linlux et des paquets Debian, sans rien installer</td>
+    </tr>
+    <tr>
+        <td><code>linlux-maj --upgrade</code></td>
+        <td>Installe la mise à jour (demande le mot de passe). <code>-y</code> : sans confirmation ; <code>--force</code> : réapplique Linlux même s'il est à jour ; <code>--sans-debian</code> : sans les paquets Debian</td>
+    </tr>
+    <tr>
+        <td><code>maj</code></td>
+        <td>Raccourci pour <code>sudo apt update &amp;&amp; sudo apt full-upgrade</code> (paquets Debian seulement)</td>
+    </tr>
+    <tr>
+        <td><code>sudo linlux-logiciels</code></td>
+        <td>Réinstalle tous les logiciels de Linlux (si une partie de l'installation a échoué)</td>
+    </tr>
+    <tr>
+        <td><code>sudo linlux-logiciels <i>étape</i> …</code></td>
+        <td>Seulement certaines étapes, par exemple <code>sudo linlux-logiciels ghidra burp</code></td>
+    </tr>
+    <tr>
+        <td><code>sudo linlux-logiciels vscode</code></td>
+        <td>Installe Visual Studio Code</td>
+    </tr>
+    <tr>
+        <td><code>sudo linlux-logiciels jetbrains</code></td>
+        <td>Installe JetBrains Toolbox (IntelliJ IDEA, PyCharm, CLion…)</td>
+    </tr>
+    <tr>
+        <th colspan="2">Réglages</th>
+    </tr>
+    <tr>
+        <td><code>linlux-parametres</code></td>
+        <td>Ouvre les Paramètres (comme Super + I). <code>--page son</code> : directement sur une page (wifi, bluetooth, son, ecrans, clavier, souris, energie, apparence, applis, date, maj, apropos)</td>
+    </tr>
+    <tr>
+        <td><code>linlux-parametres --menu</code></td>
+        <td>Ouvre le menu rapide (comme un clic en haut à droite de la barre)</td>
+    </tr>
+    <tr>
+        <td><code>linlux-parametres --appliquer</code></td>
+        <td>Réapplique les réglages enregistrés (clavier, souris, veille, taille du texte)</td>
+    </tr>
+    <tr>
+        <td><code>linlux-ecrans</code></td>
+        <td>Allume les écrans branchés à leur meilleure résolution, côte à côte. <code>--force</code> : refait tout</td>
+    </tr>
+    <tr>
+        <td><code>linlux-fond</code></td>
+        <td>Remet le fond d'écran à la bonne taille</td>
+    </tr>
+    <tr>
+        <td><code>linlux-fn avion</code></td>
+        <td>Mode avion : coupe ou remet Wi-Fi, données mobiles et Bluetooth</td>
+    </tr>
+    <tr>
+        <td><code>linlux-fn pave-tactile</code></td>
+        <td>Désactive ou réactive le pavé tactile</td>
+    </tr>
+    <tr>
+        <th colspan="2">Applis</th>
+    </tr>
+    <tr>
+        <td><code>linlux-recherche</code></td>
+        <td>Recherche d'applis (comme le double appui sur Super)</td>
+    </tr>
+    <tr>
+        <td><code>linlux-bienvenue</code></td>
+        <td>Rouvre ce guide (s'il a déjà été vu : <code>xdg-open /usr/share/linlux/bienvenue.html</code>)</td>
+    </tr>
+    <tr>
+        <td><code>jetbrains-toolbox</code></td>
+        <td>Lance JetBrains Toolbox (si installé)</td>
+    </tr>
+    <tr>
+        <th colspan="2">Listes de mots et outils</th>
+    </tr>
+    <tr>
+        <td><code>/usr/share/wordlists</code></td>
+        <td>Listes de mots : <code>rockyou.txt</code>, <code>seclists</code>, <code>john.lst</code>, <code>regles-hashcat</code>. Exemple : <code>hashcat -m 0 -a 0 empreintes.txt /usr/share/wordlists/rockyou.txt</code></td>
+    </tr>
+    <tr>
+        <td><code>/usr/share/seclists</code></td>
+        <td>SecLists (sélection) : Discovery, Fuzzing, Passwords, Usernames</td>
+    </tr>
+    <tr>
+        <th colspan="2">Raccourcis du terminal</th>
+    </tr>
+    <tr>
+        <td><code>ll · la · l</code></td>
+        <td>Lister les fichiers (détaillé · avec les fichiers cachés · en colonnes)</td>
+    </tr>
+    <tr>
+        <td><code>.. · ...</code></td>
+        <td>Remonter d'un dossier · de deux dossiers (zsh)</td>
+    </tr>
+    <tr>
+        <th colspan="2">Pour les curieux</th>
+    </tr>
+    <tr>
+        <td><code>linwm-dev</code></td>
+        <td>Recompile linwm depuis le dossier partagé de la VM de test, et le relance sans fermer les fenêtres</td>
+    </tr>
+    <tr>
+        <td><code>xsetroot -name linwm:restart</code></td>
+        <td>Relance linwm sans fermer les fenêtres</td>
     </tr>
     </tbody>
 </table>
