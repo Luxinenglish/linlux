@@ -33,6 +33,26 @@ static const char *termcmd[] = { TERMINAL, NULL };
 static const char *menucmd[] = { "dmenu_run", "-fn", "Noto Sans-10",
 	"-nb", "#121830", "-nf", "#c8d4f0", "-sb", "#2b6ea0", "-sf", "#ffffff", NULL };
 
+/* Touches de fonction (son, luminosité, lecture, capture d'écran) */
+#define SON   "@DEFAULT_AUDIO_SINK@"
+#define MICRO "@DEFAULT_AUDIO_SOURCE@"
+static const char *volplus[]  = { "wpctl", "set-volume", "-l", "1.0", SON, "5%+", NULL };
+static const char *volmoins[] = { "wpctl", "set-volume", SON, "5%-", NULL };
+static const char *volmuet[]  = { "wpctl", "set-mute", SON, "toggle", NULL };
+static const char *micmuet[]  = { "wpctl", "set-mute", MICRO, "toggle", NULL };
+static const char *lumplus[]  = { "brightnessctl", "-q", "set", "5%+", NULL };
+static const char *lummoins[] = { "brightnessctl", "-q", "-n", "set", "5%-", NULL };
+static const char *lecture[]  = { "playerctl", "play-pause", NULL };
+static const char *suivant[]  = { "playerctl", "next", NULL };
+static const char *precedent[] = { "playerctl", "previous", NULL };
+static const char *arret[]    = { "playerctl", "stop", NULL };
+static const char *ecrans[]   = { "arandr", NULL };
+static const char *avion[]    = { "linlux-fn", "avion", NULL };
+static const char *pavetact[] = { "linlux-fn", "pave-tactile", NULL };
+static const char *calcul[]   = { "gnome-calculator", NULL };
+static const char *capture[]  = { "xfce4-screenshooter", NULL };
+static const char *capturezone[] = { "xfce4-screenshooter", "-r", NULL };
+
 /* Double appui sur Super : recherche d'applis (comme Spotlight sur Mac).
  * Le test dans une fenêtre utilise un double appui sur Alt. */
 #ifndef TAPKEY
@@ -73,6 +93,28 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,  XK_o,         sendtomon,        {.i = +1} },  /* fenêtre -> écran suivant */
 	{ MODKEY|ShiftMask,  XK_e,         quit,             {0} },
 	{ MODKEY|ShiftMask,  XK_r,         restartwm,        {0} },
+	/* touches de fonction (Fn + F1…F12 sur un portable), dans l'ordre du clavier */
+	{ 0,                 XF86XK_AudioMute,         spawn, {.v = volmuet} },   /* F1  */
+	{ 0,                 XF86XK_AudioLowerVolume,  spawn, {.v = volmoins} },  /* F2  */
+	{ 0,                 XF86XK_AudioRaiseVolume,  spawn, {.v = volplus} },   /* F3  */
+	{ 0,                 XF86XK_AudioMicMute,      spawn, {.v = micmuet} },   /* F4  */
+	{ 0,                 XF86XK_MonBrightnessDown, spawn, {.v = lummoins} },  /* F5  */
+	{ 0,                 XF86XK_MonBrightnessUp,   spawn, {.v = lumplus} },   /* F6  */
+	{ 0,                 XF86XK_Display,           spawn, {.v = ecrans} },    /* F7  écrans */
+	{ 0,                 XF86XK_RFKill,            spawn, {.v = avion} },     /* F8  mode avion */
+	{ 0,                 XF86XK_WLAN,              spawn, {.v = avion} },
+	{ 0,                 XF86XK_TouchpadToggle,    spawn, {.v = pavetact} },  /* F10 pavé tactile */
+	{ ControlMask|Mod4Mask, XF86XK_TouchpadToggle, spawn, {.v = pavetact} },  /* (envoyé ainsi par certains portables) */
+	{ 0,                 XF86XK_Calculator,        spawn, {.v = calcul} },    /* F12 */
+	/* touches multimédia */
+	{ 0,                 XF86XK_AudioPlay,         spawn, {.v = lecture} },
+	{ 0,                 XF86XK_AudioPause,        spawn, {.v = lecture} },
+	{ 0,                 XF86XK_AudioNext,         spawn, {.v = suivant} },
+	{ 0,                 XF86XK_AudioPrev,         spawn, {.v = precedent} },
+	{ 0,                 XF86XK_AudioStop,         spawn, {.v = arret} },
+	{ 0,                 XF86XK_Search,            spawn, {.v = searchcmd} },
+	{ 0,                 XK_Print,                 spawn, {.v = capture} },
+	{ ShiftMask,         XK_Print,                 spawn, {.v = capturezone} },
 	BUREAU(XK_1, 0) BUREAU(XK_2, 1) BUREAU(XK_3, 2)
 	BUREAU(XK_4, 3) BUREAU(XK_5, 4) BUREAU(XK_6, 5)
 	BUREAU(XK_7, 6) BUREAU(XK_8, 7) BUREAU(XK_9, 8)

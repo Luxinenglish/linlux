@@ -13,3 +13,7 @@ mousepad
 ristretto
 arandr
 desktop-base
+brightnessctl
+playerctl
+xinput
+gnome-calculator

@@ -1,0 +1,35 @@
+#!/bin/sh
+# linlux-fn — actions des touches de fonction qui demandent plus qu'une
+# commande (appelé par les raccourcis de linwm, voir linwm/config.h).
+#   linlux-fn avion          mode avion : coupe / remet Wi-Fi, données mobiles et Bluetooth
+#   linlux-fn pave-tactile   désactive / réactive le pavé tactile
+
+notif() { command -v notify-send >/dev/null 2>&1 && notify-send -t 1500 "$@"; }
+
+case "$1" in
+avion)
+	if [ "$(nmcli radio wifi 2>/dev/null)" = enabled ]; then
+		nmcli radio all off
+		command -v bluetoothctl >/dev/null && bluetoothctl power off >/dev/null 2>&1
+		notif "Mode avion activé"
+	else
+		nmcli radio all on
+		command -v bluetoothctl >/dev/null && bluetoothctl power on >/dev/null 2>&1
+		notif "Mode avion désactivé"
+	fi
+	;;
+pave-tactile)
+	command -v xinput >/dev/null || exit 1
+	id="$(xinput list --name-only | grep -i -m1 -E 'touchpad|trackpad|glidepoint')"
+	[ -n "$id" ] || exit 0
+	if xinput list-props "$id" | grep -q 'Device Enabled.*:[[:space:]]*1$'; then
+		xinput disable "$id" && notif "Pavé tactile désactivé"
+	else
+		xinput enable "$id" && notif "Pavé tactile activé"
+	fi
+	;;
+*)
+	echo "Usage : linlux-fn avion | pave-tactile" >&2
+	exit 1
+	;;
+esac
